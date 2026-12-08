@@ -2,6 +2,20 @@
 
 Bitta bot: zaderjka nazorati, stavka, «доброе утро», tanaffus, jarimalar, kassa va haftalik oyliklar, Push, hisobotlar.
 
+## Hozirgi ko'rinish — faqat 📣 Push (2026-12-08)
+
+Egasi: «bu yerda xodimlar yo'q, biz bormiz. Biz o'zimizga o'zimiz xo'jayinmiz. Asosiy akk degan gap kerak emas».
+
+- **◆ Bosh menyu:** 📣 Push, ⚙️ Sozlamalar, 🌐 til, 🔒 Qulflash. Tepada — hozirgi Push, ketayotgani (jonli son) yoki
+  oxirgi natija va CRM akkaunti.
+- **⚙️ Sozlamalar:** 📲 Akkauntlar (Telegram akkauntlarini ulash; Push qaysi biri orqali — 📣 Push → ⚙️ → 📲),
+  🤝 Sheriklar (hammamiz 👑 xo'jayin: yangi sherik — kontakt, @username yoki ID, daraja so'ralmaydi; eski darajasi
+  qolgan bo'lsa — «👑 xo'jayin qilish»), 💾 Zaxira nusxa, ⛔ Botni to'xtatish.
+- **Yashirilgan** (kodi va ma'lumoti o'chmagan, kerak bo'lsa qaytariladi): 🚨 Nazorat, 💵 Kassa, 👥 Xodimlar,
+  📊 Hisobotlar, 👥 Hozir ishda, 📅 Bugun kim qayerda, bosh menyudagi bugungi raqamlar; ⚙️ dagi «Проёб», asosiy
+  akkaunt, ishga kelish, tanaffus, jarimalar, zp, ko'chirish, chat qidirish, tozalash, qo'shimcha funksiyalar,
+  🔍 CRM'ni o'rganish. Pastdagi «Nima qiladi» — shu bo'limlarning tavsifi.
+
 ## Nima qiladi
 
 - **🚨 Nazorat.** Mijoz (vositachi bot) yozsa va 20 daqiqada javob bo'lmasa, «Проёб»ga «задержка» va
@@ -290,8 +304,8 @@ Bitta bot: zaderjka nazorati, stavka, «доброе утро», tanaffus, jarim
     Foizlar, PDF, o'zgartirish, sizning va Arturning ulushi — ko'rinmaydi.
 - **📣 Push** — endi CRM orqali: pastdagi «📣 Push (CRM orqali, vaqtincha)» bo'limi. Eski Telegram Push (📁 Papkalar,
   papkaga akkaunt, 🔎 Lupa push, matn/media, «Проёб»dagi Push paneli) 2026-12-08 da menyudan olib tashlandi (egasi:
-  «eski keraksizlarini olib tashla», «papkalar kermas», «lupa push keremas»); kodi va eski natijalari saqlangan
-  (📈 Tahlil → 📣 Push natijasi).
+  «eski keraksizlarini olib tashla», «papkalar kermas», «lupa push keremas»); chatda qolgan eski xabardagi tugmalar
+  ham endi yangi 📣 Push'ni ochadi. Kodi va eski natijalari saqlangan (📈 Tahlil → 📣 Push natijasi).
   Baza — 28.08.2026 dan keyin o'zi yozgan har bir lid (📊 Lid bazasi uchun): bot Telegram topiklarini bir marta to'liq
   tekshiradi (tugagach xabar keladi), 📅 Baza sanasi o'zgarsa (📣 Push → ⚙️) — qaytadan. CRM'ning o'z xabarlari
   («Статус: …», «Реквизиты отправлены», /rek /status buyrug'iga javob va menyusi) «lid o'zi yozdi» hisoblanmaydi.
@@ -442,16 +456,16 @@ alohida yozuvlar (masalan bitta chek) olinmaydi.
 ## 📣 Push (CRM orqali, vaqtincha)
 
 CRM'ning o'z avto Push'i ishlamayapti — Push'ni bot CRM orqali qiladi (egasi, 2026-12-08: «uzim vaqtinchalik qib
-turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sherik ham botdan to'liq foydalanadi (botda
-kamida «to'liq» admin bo'lsin) — hammasi bitta CRM akkaunti orqali.
+turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sherik ham botdan to'liq foydalanadi (⚙️ →
+🤝 Sheriklar orqali qo'shiladi, 👑 xo'jayin) — hammasi bitta CRM akkaunti orqali.
 
 1. **⚙️ Sozlamalar** — eski Push sozlamalarining o'zi: 🔢 bir martada nechta (0 — hammasiga), ⚡ tezlik, ⏱ bo'lib
    yuborish, ⏳ jim turgan, 🔁 takror (kamida 3 soat), 🗓 davr (7 / 14 / 30 / 60 kun, hammasi yoki 📆 sana oralig'i),
    📅 baza sanasi. CRM ulanishi ham shu yerda:
    - **🤖 CRM boti** — CRM ochiladigan botning username'i (`crm_bot`).
    - **📲 Akkaunt** — bitta (egasi: «bitta akkount ulanadi va unda crm boladi tamom»): CRM shu akkauntda ochiladi, Push
-     va shablonlar shu akkaunt orqali ketadi. Tanlov — asosiy akkaunt va ⚙️ → 📲 Push akkauntlar. Hali tanlanmagan
-     bo'lsa — oldin yoqilgan birinchi akkaunt olinadi.
+     va shablonlar shu akkaunt orqali ketadi. Tanlov — botga ulangan akkauntlar (⚙️ → 📲 Akkauntlar). Hali
+     tanlanmagan bo'lsa — oldin yoqilgan birinchi akkaunt olinadi.
    - **🔐 Kirishni tekshirish** — CRM'ga kirib ko'radi: «PUSH» papkasidagi shablonlar, chatlar va lid statuslari soni.
      Yangi qurilmaga CRM PIN so'rasa — bot shu chatda so'raydi (xabar darhol o'chadi, PIN saqlanmaydi), qurilma
      kaliti `crm_key:<akkaunt>`.

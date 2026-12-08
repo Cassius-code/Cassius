@@ -8,7 +8,6 @@ import re
 import time
 
 from . import people as P
-from .kassa import zp_mode
 from . import ui
 from .tgclient import LoginFlow
 from .timeutil import fmt, parse_number
@@ -61,42 +60,18 @@ def reason_lines(ctx, r: Req, acc) -> list[str]:
 
 @screen("s", "full")
 async def settings(ctx, r: Req):
+    """⚙️ faqat Push uchun keraklisi (egasi, 2026-12-08: «xodimlar yo'q, biz bormiz … asosiy akk degan gap keremas»).
+    «Проёб», asosiy akkaunt, ishga kelish, tanaffus, jarima, zp, ko'chirish, chat qidirish, tozalash, qo'shimcha
+    funksiyalar, CRM'ni o'rganish — menyudan yashirildi (kodi va ma'lumoti o'chmagan, kerak bo'lsa qaytariladi)."""
     db = ctx.db
-    ub = ctx.userbot
     accs = db.all("SELECT * FROM accounts ORDER BY id")
+    us = set(ctx.cfg.owner_ids) | {a["user_id"] for a in P.admins(db)}
     lines = [f"⏯ {r.L('Bot', 'Бот')} — {onoff(r, db.flag('bot_enabled'))}",
-             f"🔑 {r.L('Asosiy akkaunt', 'Основной аккаунт')} — {st(r, ub.state if ub else 'disabled')}"
-             + (f" · {h(ub.me_label)}" if ub and ub.me_label else ""),
-             f"📲 {r.L('Push akkauntlar', 'Пуш-аккаунты')} — <b>{len(accs)}</b>",
-             "👥 «Проёб» — " + (f"<code>{h(db.get('proyob_group_id'))}</code>" if db.get("proyob_group_id")
-                                else r.L("belgilanmagan ⚠️", "не задана ⚠️"))
-             + (f" · {r.L('mavzu', 'тема')} #{h(db.get('proyob_topic_id'))}" if db.get("proyob_topic_id") else ""),
-             "🧾 " + r.L("Achot guruhi", "Группа отчётов") + " — " + (
-                 f"<code>{h(db.get('achot_group_id'))}</code>" if db.get("achot_group_id")
-                 else r.L("«Проёб»ning o'zi", "сам «Проёб»")),
-             f"✍️ {r.L('«Проёб»ga yozadi', 'Пишет в «Проёб»')} — " + (r.L("🔑 asosiy akkaunt", "🔑 основной аккаунт")
-                                                                    if db.get("proyob_sender") == "main"
-                                                                    else r.L("🤖 bot", "🤖 бот")),
-             f"💸 {r.L('Avto-jarimalar', 'Авто-штрафы')} — {onoff(r, db.flag('fines_enabled'))}",
-             f"🧮 {r.L('Zp hisoblash', 'Расчёт зп')} — " + {"button": r.L("tugma bilan", "по кнопке"),
-                                                           "auto": r.L("avtomatik", "автоматически"),
-                                                           "off": r.L("o'chiq", "выключен")}[zp_mode(db)],
-             f"🙋 {r.L('Ishga kelish', 'Приход')} — {onoff(r, db.flag('attendance_enabled'))} · "
-             f"☕ {r.L('Tanaffus', 'Перерывы')} — {onoff(r, db.flag('breaks_enabled'))}"]
-    btn = [(r.L("👥 «Проёб» guruhi", "👥 Группа «Проёб»"), "sg"), (r.L("🔑 Asosiy akkaunt", "🔑 Основной аккаунт"), "sm"),
-           (r.L("📲 Push akkauntlar", "📲 Пуш-аккаунты"), "sa"), (r.L("👮 Adminlar", "👮 Админы"), "sd"),
-           (r.L("🙋 Ishga kelish", "🙋 Приход"), "st"), (r.L("☕ Tanaffus", "☕ Перерывы"), "sr"),
-           (r.L("📥 Ko'chirish", "📥 Перенос данных"), "sk"), (r.L("💾 Zaxira nusxa", "💾 Резервная копия"), "sb"),
-           (r.L("🔎 Chat qidirish", "🔎 Поиск чата"), "sx")]
-    if r.owner:
-        btn.append((r.L("🧮 Zp hisoblash", "🧮 Расчёт зп"), "kzm"))
-        btn.append((r.L("🧹 Tozalash", "🧹 Очистка"), "sz"))
-        btn.append((r.L("🧩 Qo'shimcha funksiyalar", "🧩 Доп. функции"), "ans"))
-        btn.append((r.L("✍️ «Проёб»ga kim yozadi", "✍️ Кто пишет в «Проёб»"), "sgw"))
-        btn.append((r.L("🔍 CRM'ni o'rganish", "🔍 Изучить CRM"), "scp"))     # vaqtincha (egasi, 2026-12-08)
+             f"📲 {r.L('Akkauntlar', 'Аккаунты')} — <b>{len(accs)}</b>",
+             f"🤝 {r.L('Sheriklar', 'Партнёры')} — <b>{len(us)}</b>"]
+    btn = [(r.L("📲 Akkauntlar", "📲 Аккаунты"), "sa"), (r.L("🤝 Sheriklar", "🤝 Партнёры"), "sd"),
+           (r.L("💾 Zaxira nusxa", "💾 Резервная копия"), "sb")]
     rows = grid(btn)
-    rows.append([((r.L("💸 Jarimalarni o'chirish", "💸 Выключить штрафы") if db.flag("fines_enabled") else
-                   r.L("💸 Jarimalarni yoqish", "💸 Включить штрафы")), "sfn")])
     rows.append([((r.L("⛔ Botni to'xtatish", "⛔ Остановить бота") if db.flag("bot_enabled") else
                    r.L("▶️ Botni yoqish", "▶️ Включить бота")), "so")])
     rows.append(nav(r))
@@ -515,7 +490,7 @@ def _phone_screen(r: Req, target: str, err: str = ""):
     elif target.startswith("re:"):
         what = r.L("qayta kirish — o'sha akkaunt raqami", "вход заново — номер того же аккаунта")
     else:
-        what = r.L("yangi Push akkaunt", "новый Пуш-аккаунт")
+        what = r.L("yangi akkaunt", "новый аккаунт")
     return title("📲", r.L("ULASH", "ПОДКЛЮЧЕНИЕ"), what) + "\n\n" + card(
         ([err, ""] if err else []) +
         [r.L("Telefon raqamini yuboring, masalan <code>+998901234567</code>.",
@@ -690,7 +665,7 @@ async def login_done(ctx, r: Req, target: str):
     aid = ctx.db.run("INSERT INTO accounts(name, session, added_ts) VALUES(?,?,?)",
                      (f"Push {n}", session, int(time.time()))).lastrowid
     ctx.pool.sync()
-    await ui.toast(ctx.bot, r.chat_id, r.L("✅ Push akkaunt qo'shildi", "✅ Пуш-аккаунт добавлен"))
+    await ui.toast(ctx.bot, r.chat_id, r.L("✅ Akkaunt qo'shildi", "✅ Аккаунт добавлен"))
     fid = int(target.split(":", 1)[1]) if target.startswith("push:") else 0
     if fid and P.folder(ctx.db, fid) is not None:
         P.set_folder(ctx.db, fid, push_account_id=int(aid))
@@ -727,11 +702,13 @@ async def accounts(ctx, r: Req):
         if a["spam"] == "limited":
             icon = "🚫"
         rows.append([(f"{icon} {a['name']} {a['label']}"[:50], f"sa:{a['id']}")])
-    rows.append([(r.L("➕ Push akkaunt qo'shish", "➕ Добавить Пуш-аккаунт"), "sml:push")])
+    rows.append([(r.L("➕ Akkaunt qo'shish", "➕ Добавить аккаунт"), "sml:push")])
     rows.append(nav(r, "s"))
-    return ui.join(title("📲", r.L("PUSH AKKAUNTLAR", "ПУШ-АККАУНТЫ")), "", card(
-        [r.L("Har papkaga o'z akkaunti (📣 Push → 📁 Papkalar). Akkaunt kerakli chatlarda bo'lishi kerak.",
-             "У каждой папки свой аккаунт (📣 Пуш → 📁 Папки). Аккаунт должен быть в нужных чатах.")])), kb(*rows)
+    return ui.join(title("📲", r.L("AKKAUNTLAR", "АККАУНТЫ")), "", card(
+        [r.L("📣 Push shu akkauntlardan biri orqali ketadi (CRM o'sha akkauntda ochiladi). Qaysi biri — "
+             "📣 Push → ⚙️ → 📲 Akkaunt.",
+             "📣 Пуш идёт через один из этих аккаунтов (CRM открывается в нём). Какой — "
+             "📣 Пуш → ⚙️ → 📲 Аккаунт.")])), kb(*rows)
 
 
 async def account_card(ctx, r: Req):
@@ -749,7 +726,7 @@ async def account_card(ctx, r: Req):
                 [r.L("Yangi nom (30 belgigacha).", "Новое название (до 30 символов).")]), ui.cancel_kb(r, f"sa:{aid}")
         elif op == "x":
             return title("🗑", r.L("O'CHIRILSINMI?", "УДАЛИТЬ?")) + "\n\n" + card(
-                [r.L("Papkalar akkauntsiz qoladi.", "Папки останутся без аккаунта.")]), \
+                [r.L("Akkaunt botdan uziladi.", "Аккаунт будет отключён от бота.")]), \
                 kb([(r.L("✅ Ha", "✅ Да"), f"sa:{aid}:y"), (r.L("✖️ Yo'q", "✖️ Нет"), f"sa:{aid}")])
         elif op == "y":
             db.run("UPDATE folders SET push_account_id=NULL WHERE push_account_id=?", (aid,))
@@ -761,12 +738,10 @@ async def account_card(ctx, r: Req):
     if a is None:
         r.args = []
         return await accounts(ctx, r)
-    used = [f["name"] for f in db.all("SELECT name FROM folders WHERE push_account_id=?", (aid,))]
     state = ctx.pool.state_of(aid)
     acc = ctx.pool.account(aid) if not a["paused"] else None
     lines = [f"{r.L('Holati', 'Состояние')} — {st(r, state)}"] + reason_lines(ctx, r, acc) + \
-        [f"👤 {h(a['label'] or '—')}", f"📁 {h(', '.join(used) or r.L('papka yo‘q', 'нет папок'))}",
-         spam_line(ctx, r, a["spam"], a["spam_ts"])]
+        [f"👤 {h(a['label'] or '—')}", spam_line(ctx, r, a["spam"], a["spam_ts"])]
     rows = []
     if state in ("unauthorized", "no_session") or (acc is not None and acc.state == "banned"):
         rows.append([(r.L("🔑 Qayta kirish", "🔑 Войти заново"), f"sml:re:{aid}")])
@@ -789,9 +764,11 @@ async def account_rename(ctx, r: Req, aid: int):
     return await accounts(ctx, r)
 
 
-# ───────────────────────── adminlar
-LEVEL_UZ = {"owner": "👑 ega", "full": "🛠 to'liq", "view": "👁 faqat ko'radi", "zp": "💵 faqat zp"}
-LEVEL_RU = {"owner": "👑 владелец", "full": "🛠 полный", "view": "👁 только просмотр", "zp": "💵 только зп"}
+# ───────────────────────── 🤝 sheriklar (egasi, 2026-12-08: «bu yerda xodimlar yoq biz bormiz. biz uzimga uzimiz
+# hojayinmiz»): hammamiz 👑 xo'jayin, yangi sherik ham 👑 (daraja so'ralmaydi). Bazada eski daraja (🛠 / 👁 / 💵)
+# qolgan bo'lsa — ko'rinadi va bitta tugma bilan 👑 qilinadi.
+LEVEL_UZ = {"owner": "👑 xo'jayin", "full": "🛠 to'liq", "view": "👁 faqat ko'radi", "zp": "💵 faqat zp"}
+LEVEL_RU = {"owner": "👑 хозяин", "full": "🛠 полный", "view": "👁 только просмотр", "zp": "💵 только зп"}
 
 
 @screen("sd", "full")
@@ -799,7 +776,7 @@ async def admins(ctx, r: Req):
     db = ctx.db
     names = LEVEL_RU if r.lang == "ru" else LEVEL_UZ
     a = r.args
-    if a and a[0] == "l" and r.owner:                     # darajani almashtirish
+    if a and a[0] == "l" and r.owner:                     # darajani almashtirish (eski xabardagi tugma)
         uid = int(a[1])
         row = db.one("SELECT * FROM admins WHERE user_id=?", (uid,))
         if row:
@@ -809,29 +786,38 @@ async def admins(ctx, r: Req):
             from .panel import set_commands
             await set_commands(ctx, uid)
         ui.view(r, "sd")
+    if len(a) >= 2 and a[0] == "o" and a[1].isdigit() and r.owner:      # 👑 xo'jayin qilish
+        uid = int(a[1])
+        if db.one("SELECT 1 FROM admins WHERE user_id=?", (uid,)):
+            P.set_admin(db, uid, "owner")
+            from .panel import set_commands
+            await set_commands(ctx, uid)
+        ui.view(r, "sd")
     if a and a[0] == "px" and r.owner:                    # ⏳ kutilayotganini bekor qilish
         P.drop_pending_admin(db, a[1])
         ui.view(r, "sd")
     if a and a[0] == "x" and r.owner:
         P.del_admin(db, int(a[1]))
         from .panel import set_commands
-        await set_commands(ctx, int(a[1]))                 # endi admin emas — xodim menyusi (/gaz)
+        await set_commands(ctx, int(a[1]))                 # endi sherik emas — umumiy «/» menyusi
         ui.view(r, "sd")
-    lines = [f"👑 <code>{u}</code> · Railway" for u in ctx.cfg.owner_ids]
+    lines = [f"👑 <code>{u}</code>" + (r.L(" · siz", " · вы") if u == r.uid else "") for u in ctx.cfg.owner_ids]
     rows = []
     for ad in P.admins(db):
-        lines.append(f"{names.get(ad['level'], ad['level'])} · {h(ad['name'] or ad['user_id'])}")
+        nm = str(ad["name"] or ad["user_id"])
+        own = ad["level"] == "owner"
+        lines.append(f"👑 {h(nm)}" if own else f"{names.get(ad['level'], ad['level'])} · {h(nm)}")
         if r.owner:
-            rows.append([(f"🔁 {ad['name'] or ad['user_id']} · {names.get(ad['level'])}", f"sd:l:{ad['user_id']}"),
-                         ("🗑", f"sd:x:{ad['user_id']}")])
+            rows.append(([] if own else [(f"👑 {nm[:20]} — " + r.L("xo'jayin qilish", "сделать хозяином"),
+                                          f"sd:o:{ad['user_id']}")])
+                        + [(f"🗑 {nm[:20]}" if own else "🗑", f"sd:x:{ad['user_id']}")])
     for pa in P.pending_admins(db):                       # ⏳ @username — botga /start bosishi kutilmoqda
-        lines.append(f"⏳ @{h(pa['username'])} · {names.get(pa['level'], pa['level'])} · "
-                     + r.L("botga /start bosishi kutilmoqda", "ждём /start у бота"))
+        lines.append(f"⏳ @{h(pa['username'])} · " + r.L("botga /start bosishi kutilmoqda", "ждём /start у бота"))
         if r.owner:
             rows.append([(f"✖️ @{pa['username']}", f"sd:px:{pa['username']}")])
     if r.owner:
         from . import recovery
-        rows.append([(r.L("➕ ID bo'yicha admin", "➕ Админ по ID"), "sdn")])
+        rows.append([(r.L("➕ Sherik qo'shish", "➕ Добавить партнёра"), "sdn")])
         rows.append([(r.L("🔐 Tiklash kodi", "🔐 Код восстановления"), "sdr"),
                      (r.L("🔒 Qulf kodi", "🔒 Код блокировки"), "lkc")])
         ts = db.get("recovery_ts")
@@ -844,13 +830,11 @@ async def admins(ctx, r: Req):
         lines.append(f"🔒 {r.L('Qulf kodi', 'Код блокировки')} — " +
                      (r.L("o'rnatilgan", "задан") if lock.is_set(db) else r.L("yo'q", "нет")))
     rows.append(nav(r, "s"))
-    return ui.join(title("👮", r.L("ADMINLAR", "АДМИНЫ")), "", card(lines), card(
-        [r.L("👑 ega — hammasi (ulushingiz ham) · 🛠 to'liq — boshqaruv, ulushingizni ko'rmaydi · 👁 — faqat ko'radi · "
-             "💵 faqat zp — jami kassa va zp, har xodimning kassasi, $ va zp si (foizlarsiz, PDF siz, o'zgartira olmaydi, "
-             "sizning va Artur ulushi ko'rinmaydi). Bosing — darajani almashtirish.",
-             "👑 владелец — всё (и ваша доля) · 🛠 полный — управление, без вашей доли · 👁 — только просмотр · "
-             "💵 только зп — общая касса и зп, касса, $ и зп каждого (без процентов и PDF, без изменений, без вашей "
-             "доли и доли Артура). Нажмите — сменить уровень.")])), kb(*rows)
+    return ui.join(title("🤝", r.L("SHERIKLAR", "ПАРТНЁРЫ")), "", card(lines), card(
+        [r.L("Bu yerda hammamiz 👑 xo'jayin: botdan to'liq foydalanamiz (📣 Push, shablonlar, sozlamalar). Yangi sherik "
+             "ham 👑 bo'ladi.",
+             "Здесь все мы 👑 хозяева: полный доступ к боту (📣 Пуш, шаблоны, настройки). Новый партнёр тоже 👑.")])), \
+        kb(*rows)
 
 
 @screen("sdr", "owner")
@@ -894,11 +878,11 @@ async def recovery_set(ctx, r: Req):
 @screen("sdn", "owner")
 async def admin_add_ask(ctx, r: Req):
     ui.ask(r, "admin_add", "sd")
-    return title("➕", r.L("YANGI ADMIN", "НОВЫЙ АДМИН")) + "\n\n" + card(
-        [r.L("Uning kontaktini yuboring (📎 → Kontakt), @username ini yoki Telegram ID sini yozing — keyin "
-             "darajasini bitta tugma bilan tanlaysiz (👑 Ega ham). Bot begonaga ID ni aytmaydi.",
-             "Пришлите его контакт (📎 → Контакт), @username или Telegram ID — затем выберете уровень одной "
-             "кнопкой (и 👑 Владелец). Посторонним бот ID не показывает.")]), ui.cancel_kb(r, "sd")
+    return title("🤝", r.L("SHERIK QO'SHISH", "НОВЫЙ ПАРТНЁР")) + "\n\n" + card(
+        [r.L("Sherikning kontaktini yuboring (📎 → Kontakt), @username ini yoki Telegram ID sini yozing — u ham "
+             "👑 xo'jayin bo'ladi. Bot begonaga ID ni aytmaydi.",
+             "Пришлите контакт партнёра (📎 → Контакт), @username или Telegram ID — он тоже станет 👑 хозяином. "
+             "Посторонним бот ID не показывает.")]), ui.cancel_kb(r, "sd")
 
 
 async def resolve_username(ctx, username: str) -> tuple[int | None, str]:
@@ -938,21 +922,16 @@ async def admin_add(ctx, r: Req):
         elif u:                                            # @username (egasi, 2026-11-11)
             uid, name = await resolve_username(ctx, u.group(1))
             if not uid:                                    # bot hali tanimaydi — u /start bosganda beriladi (2026-11-12)
-                return _pending_levels(r, P.norm_username(u.group(1)))
+                ui.WAIT.pop(r.uid, None)
+                r.args = [P.norm_username(u.group(1)), "owner"]
+                return await admin_pending_set(ctx, r)
         else:
             return r.L("⚠️ Kontakt, @username yoki ID (son) yuboring", "⚠️ Пришлите контакт, @username или ID (число)")
-    # darhol daraja tanlanadi (egasi, 2026-11-12: «yangi ega qo'shishni soddaroq qil») — 👑 Ega bir bosishda
+    # biz — hammamiz 👑 xo'jayin (egasi, 2026-12-08): daraja so'ralmaydi, sherik darhol 👑
     ctx.db.set(f"adm_name:{uid}", name)
     ui.WAIT.pop(r.uid, None)
-    names = LEVEL_RU if r.lang == "ru" else LEVEL_UZ
-    who = h(name) if name else f"<code>{uid}</code>"
-    return ui.join(title("👮", r.L("QAYSI DARAJA?", "КАКОЙ УРОВЕНЬ?"), who), "", card(
-        [r.L("👑 Ega — hammasi (pul amallari ham). 🛠 To'liq — kassa, nazorat, Push. 👁 Ko'rish — faqat ko'radi. "
-             "💵 Faqat zp — kassa va zp ro'yxati.",
-             "👑 Владелец — всё (и деньги). 🛠 Полный — касса, контроль, Пуш. 👁 Просмотр — только смотрит. "
-             "💵 Только зп — касса и список зп.")])), \
-        kb(*grid([(names[lv].split(" ", 1)[0] + " " + names[lv].split(" ", 1)[1].capitalize(), f"sdl:{uid}:{lv}")
-                  for lv in ("owner", "full", "view", "zp")], 2), [(r.L("✖️ Bekor qilish", "✖️ Отмена"), "sd")])
+    r.args = [str(uid), "owner"]
+    return await admin_level_set(ctx, r)
 
 
 def _pending_levels(r: Req, uname: str):
@@ -993,7 +972,7 @@ async def admin_level_set(ctx, r: Req):
     from .panel import set_commands
     await set_commands(ctx, uid)                           # «/» menyusi — admin buyruqlari
     try:
-        await ctx.bot.send_message(uid, "👮 /menu")
+        await ctx.bot.send_message(uid, "🤝 /menu")
     except Exception:
         pass
     names = LEVEL_RU if r.lang == "ru" else LEVEL_UZ

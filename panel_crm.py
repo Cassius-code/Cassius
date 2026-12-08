@@ -52,10 +52,11 @@ def _kind(r: Req, k: str) -> str:
 
 
 def _accounts(ctx, r: Req) -> list[tuple[int, str, bool]]:
-    """(akkaunt, nomi, ulanganmi): asosiy akkaunt (-1) va botga ulangan boshqa akkauntlar."""
+    """(akkaunt, nomi, ulanganmi): botga ulangan akkauntlar (-1 — birinchi ulangani; egasi: «asosiy akk degan gap
+    keremas» — nomi shunchaki akkaunt)."""
     from .accounts import MAIN
     ub = ctx.userbot
-    out = [(MAIN, r.L("🔑 Asosiy akkaunt", "🔑 Основной аккаунт") + (f" {ub.me_label}" if getattr(ub, "me_label", "") else ""),
+    out = [(MAIN, "📲 " + (getattr(ub, "me_label", "") or r.L("Akkaunt", "Аккаунт")),
             ub is not None and getattr(ub, "state", "") == "online")]
     for a in ctx.db.all("SELECT * FROM accounts WHERE paused=0 ORDER BY id"):
         acc = ctx.pool.sender(a["id"]) if ctx.pool is not None else None
@@ -71,12 +72,32 @@ def _acc_line(ctx, r: Req) -> str:
     acc = ctx.crm_pusher.account()
     for a, name, online in _accounts(ctx, r):
         if a == acc:
+            name = name.removeprefix("📲 ")
             return f"{'🟢' if online else '🔴'} {h(name)}" + ("" if online else r.L(" — ulanmagan", " — не подключён"))
     return r.L("⚠️ tanlanmagan — ⚙️ → 📲 Akkaunt", "⚠️ не выбран — ⚙️ → 📲 Аккаунт")
 
 
 def _push_label(r: Req, p) -> str:
     return f"№{p['id']} · {_kind(r, p['kind'])}" + (f" · «{h(p['title'])}»" if p["title"] else "")
+
+
+def menu_lines(ctx, r: Req) -> list[str]:
+    """Bosh menyu uchun (jonli — faqat bazadan): hozirgi Push, ketayotgani yoki oxirgi natija, CRM akkaunti."""
+    cp = ctx.crm_pusher
+    cur = cp.current()
+    out = [f"📣 {r.L('Push', 'Пуш')} — " + (f"<b>{_push_label(r, cur)}</b>" if cur is not None else
+                                           r.L("yo'q (📣 Push → ➕ Yangi Push)", "нет (📣 Пуш → ➕ Новый Пуш)"))]
+    if cp.running:
+        out.append(f"⏳ {r.L('Yuborilmoqda', 'Идёт рассылка')} — <b>{h(cp.progress_text or '…')}</b>")
+    else:
+        last = ctx.db.one("SELECT * FROM crm_runs ORDER BY id DESC LIMIT 1")
+        if last is not None:
+            out.append("🧾 " + _run_line(ctx, r, last).split("\n")[0])
+    out.append(f"📲 {r.L('Akkaunt', 'Аккаунт')} — {_acc_line(ctx, r)}")
+    if not ctx.db.get("crm_bot"):
+        out.append(r.L("⚠️ CRM boti ko'rsatilmagan — 📣 Push → ⚙️ → 🤖 CRM boti",
+                       "⚠️ Бот CRM не указан — 📣 Пуш → ⚙️ → 🤖 Бот CRM"))
+    return out
 
 
 def _statuses_text(ctx, r: Req) -> str:

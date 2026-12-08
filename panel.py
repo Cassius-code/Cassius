@@ -142,69 +142,20 @@ async def main_menu(ctx, r: Req):
     # soatda soniya yo'q: aks holda menyu har safar tahrirlanadi — Telegram tugmalarni sekinlatadi (egasi, 2026-11-02)
     when = f"{t.day} {months[t.month - 1]} · {t:%H:%M}"
     alive = db.flag("bot_enabled")
-    from .timeutil import day_start
-    d0 = day_start(now, ctx.tz)
-    lc = ctx.tracker.live_counts(now) if ctx.tracker else {"waiting": 0, "stavka": 0, "overdue": {}}
-    waiting, stavka = lc["waiting"], lc["stavka"]
-    delays = db.scalar("SELECT COUNT(*) FROM alerts WHERE created_ts>=? AND status<>'void'", (d0,))
-    staff = ctx.att.staff()
-    day = t.date().isoformat()
-    came = sum(1 for p in staff if db.one("SELECT 1 FROM attendance WHERE day=? AND person_id=? AND arrived_ts IS NOT "
-                                          "NULL", (day, p["id"])))   # bugun ishlaydiganlardan kelganlari
-    from .reports import new_leads                     # 🆕 bugun jami nechta lid keldi (egasi, 2026-11-12) — hisobotdagidek
-    fresh = sum(n for _, n in new_leads(db, d0, d0 + 86400))
-    lines = [f"<b>{r.L('Bugun', 'Сегодня')}</b>",
-             f"🆕 {r.L('Yangi lidlar', 'Новые лиды')} — <b>{fresh}</b>",
-             f"⏱ {r.L('Javob kutyapti', 'Ждут ответа')} — <b>{waiting}</b>",
-             f"🚨 {r.L('Bugungi zaderjkalar', 'Задержек за сегодня')} — <b>{delays}</b>",
-             f"🎬 {r.L('Stavkada', 'В ставке')} — <b>{stavka}</b>",
-             f"🙋 {r.L('Ishda', 'На работе')} — <b>{came} / {len(staff)}</b>"]
-    if r.owner:                                        # 💰 shu hafta (dushanbadan) ishlangan jami kassa, $
-        from . import kassa as K
-        from .kassa_view import money
-        b = K.calc(db, K.week_start(t.date()), t.date())
-        cash = sum(x["usd"] for x in b["rows"].values() if x["kind"] != "partner")
-        lines.append(f"💰 Cash — <b>{money(cash)} $</b> <i>({r.L('dushanbadan', 'с понедельника')})</i>")
-        lines += today_checks(db, day, r)                 # 🔗 kim bugun nechta chek: kassa · rd · $ (egasi, 2026-11-04)
-    # har RD hozir — aniq va qisqa: 🔴 zaderjka · 🟡 tez orada zaderjka (15+ daq) · ☕ xodim tanaffusda · 🟢 joyida;
-    # «kutyapti N» — shu RD da javob kutayotgan lidlar (hammasi qo'shilsa — tepadagi «Javob kutyapti»)
-    live = [f"<b>{r.L('Hozir zaderjka', 'Задержки сейчас')}</b>"]
-    if not db.flag("delay_enabled"):
-        live.append(r.L("⚪ nazorat o'chiq", "⚪ контроль выключен"))
-    elif ctx.tracker:
-        live += [ctx.tracker.rd_line(f, lc, r.lang, strong=True) for f in P.folders(db) if f["delay_on"]]
-    ub = ctx.userbot
-    ub_ok = ub is not None and ub.state == "online"
-    accs = db.all("SELECT id FROM accounts WHERE paused=0")
-    online = sum(1 for a in accs if ctx.pool and ctx.pool.state_of(a["id"]) == "online")
-    group_ok = bool(db.get("proyob_group_id"))
-    sysline = (f"{'🟢' if ub_ok else '🔴'} {r.L('Akkaunt', 'Аккаунт')} · "
-               f"{'🟢' if (not accs or online == len(accs)) else '🟡'} {r.L('Push', 'Пуш')} {online}/{len(accs)} · "
-               f"{'🟢' if group_ok else '🔴'} «Проёб»")
-    pu = ctx.pusher
-    if getattr(ctx, "crm_pusher", None) is not None and ctx.crm_pusher.running:
-        pu = ctx.crm_pusher                                # 📣 Push — CRM orqali (eski Telegram Push menyuda yo'q)
-    pushline = (f"📣 {r.L('Push ketyapti', 'Идёт Пуш')} — <b>{h(pu.progress_text or '…')}</b>"
-                if pu is not None and pu.running else None)
     head = title("◆", "RD CONTROL", f"{when} · " + (r.L("🟢 ishlayapti", "🟢 работает") if alive else
                                                      r.L("⛔ to'xtatilgan", "⛔ остановлен")))
-    from .kassa import pending_reports
-    pend = len(pending_reports(db)) if r.can("full") else 0
-    buttons = [(r.L("🚨 Nazorat", "🚨 Контроль"), "c"), (r.L("💵 Kassa", "💵 Касса") + (f" ❓{pend}" if pend else ""), "k"),
-               (r.L("👥 Xodimlar", "👥 Сотрудники"), "p"), (r.L("📣 Push", "📣 Пуш"), "u"),
-               (r.L("📊 Hisobotlar", "📊 Отчёты"), "r"), (r.L("⚙️ Sozlamalar", "⚙️ Настройки"), "s")]
-    if not r.can("full"):
-        buttons = [b for b in buttons if b[1] in ("c", "p", "r") or (r.partner and b[1] == "k")]
+    # faqat 📣 Push va ⚙️ (egasi, 2026-12-08: «xodimlar yo'q, biz bormiz»). 🚨 Nazorat, 💵 Kassa, 👥 Xodimlar,
+    # 📊 Hisobotlar, 👥 Hozir ishda, 📅 Bugun kim qayerda va bugungi raqamlar (lidlar, zaderjka, cash) menyudan
+    # yashirildi — kodi va ma'lumoti o'chmagan, kerak bo'lsa qaytariladi.
+    body = []
+    if getattr(ctx, "crm_pusher", None) is not None:
+        from .panel_crm import menu_lines
+        body = menu_lines(ctx, r)
+    buttons = [(r.L("📣 Push", "📣 Пуш"), "u"), (r.L("⚙️ Sozlamalar", "⚙️ Настройки"), "s")] if r.can("full") else []
     rows = grid(buttons)
-    from . import roster as R
-    empty = len(R.empty_rds(db, t.date())) if db.flag("delay_enabled") else 0
-    rows.append([(r.L("👥 Hozir ishda", "👥 Сейчас на работе"), "lv")])
-    rows.append([(r.L("📅 Bugun kim qayerda", "📅 Кто где сегодня") + (f" ❗{empty}" if empty else ""), "rt")])
     lang_btn = (r.L("🌐 Русский язык", "🌐 O'zbek tili"), r.L("lang:ru", "lang:uz"))
     rows.append([lang_btn, (r.L("🔒 Qulflash", "🔒 Заблокировать"), "lk")] if r.owner else [lang_btn])
-    # bitta ramka: telefonda bir nechta ramka tez-tez yangilanganda biri «yo'qolib-chiqib» turardi (egasi, 2026-10-30)
-    body = lines + ([""] + live if len(live) > 1 else []) + ["", sysline] + ([pushline] if pushline else [])
-    return ui.join(head, "", card(body)), kb(*rows)
+    return (ui.join(head, "", card(body)) if body else head), kb(*rows)
 
 
 # ───────────────────────── jonli panel: bosh menyu va Push o'z joyida yangilanib turadi
@@ -629,8 +580,8 @@ def build_router(ctx) -> Router:
                 pass
             if re.fullmatch(r"[\d\s\-]{5,15}", req.text or "") and 5 <= len(re.sub(r"\D", "", req.text)) <= 6:
                 await ui.toast(ctx.bot, req.chat_id, req.L(          # kirish kodi — lekin kirish boshlanmagan
-                    "⚠️ Kod kutilmayotgan edi. Akkaunt ulash: ⚙️ Sozlamalar → 🔑 Asosiy akkaunt → 📲 Ulash",
-                    "⚠️ Код не ожидался. Подключение: ⚙️ Настройки → 🔑 Основной аккаунт → 📲 Подключить"), 8)
+                    "⚠️ Kod kutilmayotgan edi. Akkaunt ulash: ⚙️ Sozlamalar → 📲 Akkauntlar → ➕ Akkaunt qo'shish",
+                    "⚠️ Код не ожидался. Подключение: ⚙️ Настройки → 📲 Аккаунты → ➕ Добавить аккаунт"), 8)
             await render(req, await main_menu(ctx, req), fresh=True)
             return
         entry = ui.INPUTS.get(state["act"])

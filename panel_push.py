@@ -835,3 +835,19 @@ async def history_folders(ctx, r: Req):
     sub = L.label(p, r.lang, ctx.tz)
     return ui.join(title("🧾", r.L("PUSH NATIJASI", "РЕЗУЛЬТАТ ПУША"), sub), "",
                    card(lines or [r.L("Ma'lumot yo'q", "Нет данных")])), kb(nav(r, "uh"))
+
+
+# ───────────────────────── eski tugmalar → yangi 📣 Push (egasi, 2026-12-08: «eski keraksizlarini olib tashla»,
+# «boshqa menyular turibdiku» → «Eski Push ekranlari»). Chatda qolgan eski xabardagi tugma ham eski ekranni ochmaydi.
+# ⏹ (ux) va eski 🧾 Push natijasi (uh, uhb — 📈 Tahlil'dan) o'z holicha qoladi.
+OLD_SCREENS = ("us", "uc", "usy", "ut", "ue", "um", "umx", "ul", "un", "uf", "uo", "udr", "upk", "uob", "upd", "uoi")
+
+
+async def old_screen(ctx, r: Req):
+    """Eski Telegram Push ekrani tugmasi — yangi 📣 Push (CRM) ochiladi."""
+    r.args = []
+    return await push_menu(ctx, r)
+
+
+for _p in OLD_SCREENS:
+    screen(_p, "full")(old_screen)
