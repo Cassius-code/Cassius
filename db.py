@@ -417,6 +417,25 @@ CREATE TABLE IF NOT EXISTS wchecks (
 );
 CREATE INDEX IF NOT EXISTS idx_wchecks_person ON wchecks(person_id, day);
 CREATE INDEX IF NOT EXISTS idx_wchecks_msg ON wchecks(chat_id, msg_id);
+-- 🌐 CRM Push (egasi, 2026-12-08): har Push — raqam; uning CRM shabloni har akkauntda alohida («PUSH» papkasida)
+CREATE TABLE IF NOT EXISTS crm_pushes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT '',
+    has_text INTEGER NOT NULL DEFAULT 0, created_ts INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS crm_push_tpl (
+    push_id INTEGER NOT NULL, acc_id INTEGER NOT NULL, tid TEXT NOT NULL, PRIMARY KEY (push_id, acc_id)
+);
+-- kimga ketdi: bitta raqam bitta chatga bir marta; at_before — Push'dan oldingi oxirgi xabar vaqti (CRM'dagi)
+CREATE TABLE IF NOT EXISTS crm_push_got (
+    acc_id INTEGER NOT NULL, chat TEXT NOT NULL, push_id INTEGER NOT NULL, ts INTEGER NOT NULL,
+    at_before INTEGER NOT NULL DEFAULT 0, run_id INTEGER, PRIMARY KEY (acc_id, chat, push_id)
+);
+CREATE INDEX IF NOT EXISTS idx_crm_got_chat ON crm_push_got(acc_id, chat, ts);
+CREATE TABLE IF NOT EXISTS crm_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, started_ts INTEGER NOT NULL, finished_ts INTEGER,
+    slot TEXT NOT NULL DEFAULT '', push_id INTEGER, total INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL DEFAULT 0,
+    failed INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'running', note TEXT NOT NULL DEFAULT ''
+);
 """
 
 

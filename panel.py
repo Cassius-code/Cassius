@@ -206,7 +206,7 @@ async def main_menu(ctx, r: Req):
 
 
 # ───────────────────────── jonli panel: bosh menyu va Push o'z joyida yangilanib turadi
-LIVE_VIEWS = ("m", "u", "lv")
+LIVE_VIEWS = ("m", "u", "lv", "xc")
 FAST_VIEWS = {"lv": 3}                  # 👥 Hozir ishda — har 3 soniyada tekshiriladi (o'zgargan bo'lsagina tahrir)
 _LIVE_LAST: dict[int, float] = {}
 _LIVE_PAUSE: dict[int, float] = {}
@@ -366,8 +366,8 @@ async def set_commands(ctx, uid: int | None = None) -> None:
 
 # ───────────────────────── yo'naltirish
 def build_router(ctx) -> Router:
-    from . import (lock, panel_control, panel_insights, panel_kassa, panel_live, panel_people,  # noqa: F401
-                   panel_push, panel_reports, panel_roster, panel_settings, panel_zp, private)
+    from . import (lock, panel_control, panel_crm, panel_insights, panel_kassa, panel_live,  # noqa: F401
+                   panel_people, panel_push, panel_reports, panel_roster, panel_settings, panel_zp, private)
     from .db import EFFECTS
     r = Router(name="panel")
     ui.STORE = ctx.db

@@ -141,6 +141,7 @@ async def push_menu(ctx, r: Req):
                   (r.L("📚 Kutubxona", "📚 Библиотека"), "ul"), (r.L("🆕 Yangi Push", "🆕 Новый Пуш"), "un"),
                   (r.L("📁 Papkalar", "📁 Папки"), "uf"), (r.L("⚙️ Sozlamalar", "⚙️ Настройки"), "uo"),
                   (r.L("🧾 Natija", "🧾 Результат"), "uh")])
+    rows.append([(r.L("🌐 CRM Push", "🌐 CRM Пуш"), "xc")])
     rows.append(nav(r))
     return ui.join(*parts), kb(*rows)
 

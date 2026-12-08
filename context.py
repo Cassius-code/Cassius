@@ -36,6 +36,8 @@ class Ctx:
     userbot: object = None
     pool: object = None
     pusher: object = None
+    crm: object = None                             # 🌐 CRM Push: crm.CrmHub (CRM'ga kirish)
+    crm_pusher: object = None                      # 🌐 CRM Push: crm_push.CrmPusher
     clock: object = time.time
     login: dict = field(default_factory=dict)      # uid -> LoginFlow (akkauntga kirish jarayoni)
     started: float = field(default_factory=time.time)

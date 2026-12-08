@@ -108,6 +108,8 @@ async def amain() -> None:
     from .accounts import AccountPool
     from .attendance import Attendance
     from .context import Ctx
+    from .crm import CrmHub
+    from .crm_push import CrmPusher
     from .db import Database
     from .notifier import Notifier
     from .push import Pusher
@@ -121,6 +123,7 @@ async def amain() -> None:
     note_old = migrate_old(cfg, db, now)
     first_run(db, now, tz)
     db.run("UPDATE broadcasts SET status='interrupted', finished_ts=? WHERE status='running'", (now,))
+    db.run("UPDATE crm_runs SET status='interrupted', finished_ts=? WHERE status='running'", (now,))
 
     bot = Bot(cfg.bot_token)
     me = await bot.get_me()
@@ -135,8 +138,10 @@ async def amain() -> None:
     pool = AccountPool(cfg, db, notifier, on_identified=userbot.reload_ids)
     pool.main = userbot                                   # papka Push'i asosiy akkauntdan ham bo'lishi mumkin
     pusher = Pusher(db, tz, notifier, pool, tracker)
+    crm = CrmHub(db, userbot, pool)                     # 🌐 CRM Push
+    crm_pusher = CrmPusher(db, tz, notifier, crm, pusher)
     ctx = Ctx(cfg=cfg, db=db, tz=tz, bot=bot, notifier=notifier, tracker=tracker, att=att, userbot=userbot,
-              pool=pool, pusher=pusher)
+              pool=pool, pusher=pusher, crm=crm, crm_pusher=crm_pusher)
 
     watch = ConflictWatch(notifier)
     logging.getLogger("aiogram.dispatcher").addHandler(watch)
@@ -196,10 +201,12 @@ async def amain() -> None:
     log.info("To'xtayapman…")
     pusher.shutdown()                                     # Push «uzildi» — qayta ishga tushganda joyidan davom etadi
     await pusher.wait_idle(5)
+    crm_pusher.stop()
     for t in tasks:
         t.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
     try:
+        await crm.close()
         await pool.stop()
         await userbot._disconnect()
         await bot.session.close()

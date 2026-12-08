@@ -1,0 +1,312 @@
+"""🌐 CRM (Telegram mini app ichidagi CRM) bilan ishlash — xodim akkaunti nomidan, xodim telefonda qilgandek.
+
+Egasi (2026-12-08): «avto push ishlamaydi — vaqtincha bot qilsin, sherigim ikkalamizga; shablonlarga video, ovoz qo'shish
+kerak; Push shablonlari oddiy shablonlarga aralashmasin — alohida». Shuning uchun:
+* kirish — 🔍 CRM'ni o'rganishdagi kabi (Telegram ruxsati + qurilma kaliti; yangi qurilmaga PIN — egasi botga yozadi);
+* shablonlar — CRM'dagi alohida «PUSH» papkasiga (fayl: /chats/templates/files, shablon: /chats/templates);
+* chatlar ro'yxati — faqat chat ID, oxirgi xabar vaqti, o'qilmaganlar soni. Xabar matni, ism, raqam O'QILMAYDI;
+* yuborish — xodim shablonni chatga yuborgandagidek (/chats/<chat>/catalog/send), har yuborish o'z kaliti bilan
+  (bir xil kalit — CRM ikki marta yubormaydi).
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import uuid
+from html.parser import HTMLParser
+from urllib.parse import quote, urlsplit
+
+from . import crm_probe as CP
+
+log = logging.getLogger("crm")
+
+PUSH_FOLDER = "PUSH"                       # Push shablonlari papkasi (oddiy shablonlardan alohida)
+KINDS = ("voice", "round", "video", "photo", "file", "text")
+TIMEOUT = 120                              # fayl yuklash uzoq bo'lishi mumkin
+
+
+class CrmError(Exception):
+    """CRM rad etdi yoki ulanib bo'lmadi — xabar egaga ko'rsatiladi."""
+
+
+class _Expired(Exception):
+    """CRM seansi tugagan (qayta kirish kerak)."""
+
+
+def _ts(v) -> int:
+    try:
+        x = float(v or 0)
+    except ValueError:
+        return 0
+    return int(x / 1000) if x > 1e12 else int(x)          # millisekund bo'lsa — soniyaga
+
+
+class _Rows(HTMLParser):
+    """Chatlar ro'yxati: faqat <a class="crow" data-chat data-at data-unread> belgilari; ichidagi yozuv o'qilmaydi."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.rows: list[dict] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "a":
+            return
+        d = {k: (v or "") for k, v in attrs}
+        cls = d.get("class", "").split()
+        if "crow" not in cls or "tplrow" in cls or not d.get("data-chat"):
+            return
+        try:
+            unread = int(float(d.get("data-unread") or 0))
+        except ValueError:
+            unread = 0
+        self.rows.append({"chat": d["data-chat"], "at": _ts(d.get("data-at")), "unread": unread,
+                          "pinned": "data-pinned" in d})
+
+
+class _Tpls(HTMLParser):
+    """Papkadagi shablonlar: <article class="tpl-item" data-t data-title data-kind> — ID, nom, tur."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.items: list[dict] = []
+
+    def handle_starttag(self, tag, attrs):
+        d = {k: (v or "") for k, v in attrs}
+        if "tpl-item" in d.get("class", "").split() and d.get("data-t"):
+            self.items.append({"id": d["data-t"], "title": d.get("data-title", ""), "kind": d.get("data-kind", "")})
+
+
+def parse_rows(html: str) -> list[dict]:
+    p = _Rows()
+    p.feed(html)
+    p.close()
+    seen, out = set(), []
+    for r in p.rows:                                        # bir chat ikki joyda (pin) bo'lsa — bittasi
+        if r["chat"] not in seen:
+            seen.add(r["chat"])
+            out.append(r)
+    return out
+
+
+def parse_templates(html: str) -> list[dict]:
+    p = _Tpls()
+    p.feed(html)
+    p.close()
+    return p.items
+
+
+def send_key(acc_id: int, chat: str, push_id: int) -> str:
+    """Bitta Push bitta chatga — doim bir xil kalit: qayta urinishda ham CRM ikki marta yubormaydi."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"rdcontrol-crm-push:{acc_id}:{chat}:{push_id}"))
+
+
+class CrmSession:
+    """Bitta akkauntning CRM seansi. ask_pin(note) -> PIN yoki None (egasidan so'raladi; saqlanmaydi)."""
+
+    def __init__(self, client, bot_username: str, key: str = "", session_factory=None, on_key=None):
+        self.client = client
+        self.bot = bot_username
+        self.key = key or ""
+        self.on_key = on_key                                # yangi qurilma kaliti — bazaga (PIN emas)
+        self._make = session_factory
+        self.s = None
+        self.origin = ""
+        self.csrf = ""
+        self.lock = asyncio.Lock()
+        self.ask_pin = None
+
+    def _session(self):
+        if self._make is not None:
+            return self._make()
+        import aiohttp
+        return aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=TIMEOUT),
+                                     headers={"User-Agent": CP.UA, "Accept": "text/html,application/json,*/*"})
+
+    async def close(self) -> None:
+        if self.s is not None:
+            try:
+                await self.s.close()
+            except Exception:
+                pass
+        self.s = None
+        self.csrf = ""
+
+    async def sign_in(self) -> None:
+        await self.close()
+        self.s = self._session()
+        try:
+            base = CP.clean(await CP.menu_url(self.client, self.bot))
+            p = urlsplit(base)
+            self.origin = f"{p.scheme}://{p.netloc}"
+            self.key = await CP.sign_in(self.s, self.client, self.bot, self.key, self._pin)
+        except CP.ProbeError as exc:
+            await self.close()
+            raise CrmError(str(exc)) from None
+        if self.on_key is not None:
+            self.on_key(self.key or "")
+        async with self.s.get(self.origin + "/chats", allow_redirects=True) as r:
+            if "/auth/" in r.url.path:
+                await self.close()
+                raise CrmError("CRM kirgandan keyin ham kirish sahifasiga qaytardi")
+            html = await r.text(errors="ignore")
+        self.csrf = CP._csrf(html)
+        if not self.csrf:
+            await self._fresh_csrf()
+
+    async def _pin(self, note: str):
+        if self.ask_pin is None:
+            return None                                     # PIN so'raydigan odam yo'q — sign_in «PIN kiritilmadi»
+        return await self.ask_pin(note)
+
+    async def _fresh_csrf(self) -> None:
+        async with self.s.get(self.origin + "/api/v1/csrf", headers={"X-Requested-With": "crm"}) as r:
+            if r.status < 400:
+                self.csrf = (await CP._rjson(r)).get("token") or self.csrf
+
+    async def _once(self, method: str, path: str, js=None, data: bytes | None = None, ctype: str = "",
+                    text: bool = False, fresh: bool = True):
+        hdr = {"X-Requested-With": "crm", "X-CSRF-Token": self.csrf, "Origin": self.origin,
+               "Referer": self.origin + "/chats"}
+        kw = {}
+        if js is not None:
+            kw["json"] = js
+        elif data is not None:
+            hdr["Content-Type"] = ctype or "application/octet-stream"
+            kw["data"] = data
+        async with self.s.request(method, self.origin + path, headers=hdr, allow_redirects=False, **kw) as r:
+            st, loc = r.status, r.headers.get("Location", "")
+            raw = await r.read()
+        body = raw.decode("utf-8", "ignore")
+        try:
+            j = json.loads(body) if body[:1] in ("{", "[") else {}
+        except ValueError:
+            j = {}
+        if st == 403 and isinstance(j, dict) and j.get("error") == "csrf" and fresh:
+            await self._fresh_csrf()                         # sayt o'zi ham shunday (app.js freshToken)
+            return await self._once(method, path, js, data, ctype, text, fresh=False)
+        if st == 401 or (st in (301, 302, 303, 307) and "/auth/" in loc):
+            raise _Expired()
+        if st >= 400:
+            why = (j.get("message") or j.get("error")) if isinstance(j, dict) else ""
+            raise CrmError(f"CRM rad etdi: {why or ''} ({st})".replace(":  (", " (").replace(": (", " ("))
+        return body if text else j
+
+    async def call(self, method: str, path: str, **kw):
+        """So'rov; seans tugagan bo'lsa — bir marta qayta kirib, yana urinadi."""
+        async with self.lock:
+            if self.s is None:
+                await self.sign_in()
+        try:
+            return await self._once(method, path, **kw)
+        except _Expired:
+            async with self.lock:
+                await self.sign_in()
+            try:
+                return await self._once(method, path, **kw)
+            except _Expired:
+                raise CrmError("CRM kirishni qabul qilmadi (seans)") from None
+
+    # ------------------------------------------------------------ shablonlar
+    async def folders(self) -> list[dict]:
+        j = await self.call("GET", "/chats/tpl/chats")
+        return list(j.get("items") or []) if isinstance(j, dict) else []
+
+    async def ensure_folder(self, name: str = PUSH_FOLDER) -> str:
+        for f in await self.folders():
+            if f.get("name") == name and not f.get("team"):
+                return name
+        j = await self.call("POST", "/chats/tpl/folders", js={"name": name})
+        return (j.get("name") if isinstance(j, dict) else None) or name
+
+    async def templates(self, folder: str = PUSH_FOLDER) -> list[dict]:
+        html = await self.call("GET", "/chats/tpl/feed?topic=" + quote(folder, safe=""), text=True)
+        return parse_templates(html)
+
+    async def upload(self, kind: str, data: bytes, mime: str) -> dict:
+        j = await self.call("POST", "/chats/templates/files?kind=" + quote(kind), data=data, ctype=mime)
+        if not isinstance(j, dict) or not j.get("id"):
+            raise CrmError("CRM faylni qabul qilmadi")
+        return j
+
+    async def translate(self, text_ru: str) -> str:
+        try:
+            j = await self.call("POST", "/chats/templates/translate", js={"text_ru": text_ru})
+        except CrmError:
+            return ""
+        return (j.get("uz") or "") if isinstance(j, dict) and not j.get("error") else ""
+
+    async def add_template(self, folder: str, title: str, kind: str, file: dict | None = None, file_name: str = "",
+                           text: str = "") -> str:
+        """Shablon qo'shadi va uning CRM ID sini qaytaradi."""
+        body = {"scope": "own", "title": title[:80], "description": "", "stage": None, "folder": folder,
+                "auto_name": False}
+        if kind == "text" or text:
+            uz = await self.translate(text) if text else ""
+            body.update(text_ru=text, text_uz=uz or text)
+        if kind != "text":
+            body.update(file=file["id"], file_kind=kind, file_name=file_name)
+            if kind == "voice":
+                body["wave"] = file.get("wave") or ""
+        j = await self.call("POST", "/chats/templates", js=body)
+        tid = None
+        if isinstance(j, dict):
+            tid = j.get("id") or j.get("t") or (j.get("template") or {}).get("id")
+        if not tid:                                         # javobda ID yo'q — papkadan nomi bo'yicha (eng yangisi)
+            same = [t for t in await self.templates(folder) if t["title"] == body["title"]]
+            tid = same[-1]["id"] if same else None
+        if not tid:
+            raise CrmError("shablon qo'shildi, lekin CRM'da topilmadi")
+        return str(tid)
+
+    # ------------------------------------------------------------ chatlar va yuborish
+    async def chats(self, folder: str = "all") -> list[dict]:
+        html = await self.call("GET", f"/chats/list?folder={quote(folder)}&q=&status=&tag=&pick=&view=&who=&open=",
+                               text=True)
+        return parse_rows(html)
+
+    async def send_template(self, chat: str, tid: str, key: str, has_text: bool = False) -> None:
+        await self.call("POST", f"/chats/{quote(str(chat), safe='')}/catalog/send",
+                        js={"items": [{"t": tid, "key": key}], "plain": False if has_text else None})
+
+
+class CrmHub:
+    """Har akkauntga bitta CRM seansi (Push va shablon qo'shish shu orqali)."""
+
+    def __init__(self, db, userbot=None, pool=None, session_factory=None):
+        self.db = db
+        self.userbot = userbot
+        self.pool = pool
+        self.session_factory = session_factory
+        self._s: dict[int, CrmSession] = {}
+
+    def bot_username(self) -> str:
+        return (self.db.get("crm_bot") or "").strip()
+
+    def client_of(self, acc_id: int):
+        from .accounts import MAIN
+        src = self.userbot if acc_id == MAIN else (self.pool.sender(acc_id) if self.pool is not None else None)
+        if src is None or getattr(src, "state", "") != "online":
+            return None
+        return getattr(src, "client", None)
+
+    def session(self, acc_id: int, ask_pin=None) -> CrmSession:
+        bot = self.bot_username()
+        if not bot:
+            raise CrmError("CRM boti ko'rsatilmagan — 🌐 CRM Push → 🤖 CRM boti")
+        client = self.client_of(acc_id)
+        if client is None:
+            raise CrmError("akkaunt ulanmagan")
+        s = self._s.get(acc_id)
+        if s is None or s.client is not client or s.bot != bot:
+            key_name = f"crm_key:{acc_id}"
+            s = CrmSession(client, bot, self.db.get(key_name), self.session_factory,
+                           on_key=lambda k, n=key_name: self.db.set(n, k))
+            self._s[acc_id] = s
+        s.ask_pin = ask_pin
+        return s
+
+    async def close(self) -> None:
+        for s in list(self._s.values()):
+            await s.close()
+        self._s.clear()

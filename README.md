@@ -469,6 +469,36 @@ va shu bo'lim dastur fayllari olinmaydi.
 kutubxonalarsiz). Bitta chat — ro'yxatdagi ID'li lid chati (voronka/shablon bo'limlari emas); menyu ichidagi tablar va
 alohida yozuvlar (masalan bitta chek) olinmaydi.
 
+## 🌐 CRM Push (vaqtincha)
+
+CRM'ning o'z avto Push'i ishlamayapti — Push'ni bot CRM orqali qiladi (egasi, 2026-12-08: «uzim vaqtinchalik qib
+turishim uchun kerak sherigim ikkalamizga»). 📣 Push → «🌐 CRM Push».
+
+1. **🤖 CRM boti** — CRM ochiladigan botning username'i (`crm_bot`).
+2. **📲 Akkauntlar** — Push qaysi akkauntlar orqali ketadi (asosiy akkaunt va ⚙️ → 📲 Push akkauntlar; CRM'ga ruxsati bor
+   xodim akkaunti). Har birining soni (🔢; 0 — ⚙️ Push sozlamasidagi umumiy son) va «🔐 Kirishni tekshirish». Yangi
+   qurilmaga CRM PIN so'rasa — bot shu chatda so'raydi (xabar darhol o'chadi, PIN saqlanmaydi), qurilma kaliti
+   `crm_key:<akkaunt>`.
+3. **➕ Yangi Push** — botga 🎤 ovozli, ⭕ кружок, 🎬 video, 🖼 rasm, fayl (20 MB gacha — Telegram bot shundan kattasini
+   yuklab bermaydi) yoki matn yuboriladi, keyin nomi (yoki `-`). Bot uni har yoqilgan akkauntning CRM'idagi **alohida
+   «PUSH» papkasiga** shablon qilib qo'shadi (oddiy shablonlarga aralashmaydi; papka yo'q bo'lsa — yaratadi). Media
+   ostidagi yozuv — shablon matni (rus, CRM o'zi o'zbekchaga tarjima qiladi). CRM кружок'ni qabul qilmasa — video bo'lib
+   qo'shiladi. Har Push — raqam (№); oxirgi qo'shilgani hozirgi Push bo'ladi (📚 Push'lar — tanlash, ro'yxatdan olib
+   tashlash; CRM'dagi shablon o'chmaydi).
+4. **🌅 / ☀️ / 🌙** — tasdiqlab, yuborish. Kimga — botdagi Push qoidalari bilan: har akkaunt o'z chatlariga (CRM «Все»
+   ro'yxati); «Ждут ответа» va o'qilmagan xabarli chatlarga — yo'q; hozir gaplashayotganlarga (⚙️ jim turish daqiqasi
+   ichida) — yo'q; 🌅 — faqat bugun gaplashmaganlar; bitta raqamli Push bitta chatga hech qachon ikki marta ketmaydi,
+   Push'lar orasida kamida 3 soat; davr, baza sanasi, tezlik va ⏱ bo'lib yuborish — ⚙️ Push sozlamalaridan. Tartib —
+   oxirgi xabari yangisidan eskisiga. Yuborish paytida har daqiqada ro'yxat qayta tekshiriladi (gaplashib qolganlar
+   o'tkaziladi). ⏹ — to'xtatish; 🧾 Natija — oxirgi 10 ta.
+
+- **Yozishmalar o'qilmaydi:** chat ochilmaydi, «прочитано» bo'lmaydi; ro'yxatdan faqat chat ID, oxirgi xabar vaqti va
+  o'qilmaganlar soni olinadi (ism, xabar, raqam — yo'q). Yuborish — xodim shablonni chatga yuborgandagidek
+  (`/chats/<chat>/catalog/send`), har Push+chat o'z kaliti bilan (CRM bir xil kalitni ikki marta yubormaydi).
+- **Cheklovlar:** CRM ro'yxati har papkada eng ko'pi 300 ta oxirgi chatni beradi — Push shular orasidan; «gaplashgan vaqt»
+  — CRM'dagi oxirgi xabar vaqti (lid qachon kelgani CRM ro'yxatida yo'q; oxirgi xabar bizning Push bo'lsa — Push'dan
+  oldingi vaqt olinadi).
+
 ## Buyruqlar
 
 - Shaxsiy chat: `/menu` — panel, `/hisobot` — bugungi hisobot, `/id` — Telegram ID (faqat adminlarga; xodim /start
