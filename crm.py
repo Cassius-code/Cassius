@@ -5,8 +5,12 @@ kerak; Push shablonlari oddiy shablonlarga aralashmasin — alohida». Shuning u
 * kirish — 🔍 CRM'ni o'rganishdagi kabi (Telegram ruxsati + qurilma kaliti; yangi qurilmaga PIN — egasi botga yozadi);
 * shablonlar — CRM'dagi alohida «PUSH» papkasiga (fayl: /chats/templates/files, shablon: /chats/templates);
 * chatlar ro'yxati — faqat chat ID, oxirgi xabar vaqti, o'qilmaganlar soni. Xabar matni, ism, raqam O'QILMAYDI;
+  lid statuslari — CRM'dagi «Статус» filtrining nomlari (lidning o'zi haqida hech narsa emas);
 * yuborish — xodim shablonni chatga yuborgandagidek (/chats/<chat>/catalog/send), har yuborish o'z kaliti bilan
-  (bir xil kalit — CRM ikki marta yubormaydi).
+  (bir xil kalit — CRM ikki marta yubormaydi);
+* til (egasi, 2026-12-08: «nima yuborsam — o'sha tilda ketsin; tilni adashib o'zgartirsam ham o'zbekcha ketsin»):
+  shablonning rus va o'zbek matni — egasi yozganining o'zi (tarjima yo'q), shuning uchun chat qaysi tilda bo'lsa ham
+  aynan o'sha matn ketadi.
 """
 from __future__ import annotations
 
@@ -25,17 +29,35 @@ log = logging.getLogger("crm")
 PUSH_FOLDER = "PUSH"                       # Push shablonlari papkasi (oddiy shablonlardan alohida)
 KINDS = ("voice", "round", "video", "photo", "file", "text")
 TIMEOUT = 120                              # fayl yuklash uzoq bo'lishi mumkin
+LIST_MAX = 300                             # CRM chatlar ro'yxati bir so'rovda shuncha chatgacha beradi (sahifasi yo'q)
+REFUSED = (409, 422)                       # CRM: «bu matn shu holicha ketmaydi» (chats.js) — til yo'li mos kelmadi
 
 
 NO_PIN: contextvars.ContextVar = contextvars.ContextVar("crm_no_pin", default=False)   # panel ekrani: PIN so'ralmasin
 
 
 class CrmError(Exception):
-    """CRM rad etdi yoki ulanib bo'lmadi — xabar egaga ko'rsatiladi."""
+    """CRM rad etdi yoki ulanib bo'lmadi — xabar egaga ko'rsatiladi. status — CRM javobi kodi (bo'lsa)."""
+
+    def __init__(self, text: str = "", status: int = 0):
+        super().__init__(text)
+        self.status = status
 
 
 class _Expired(Exception):
     """CRM seansi tugagan (qayta kirish kerak)."""
+
+
+def _why(j) -> str:
+    """CRM rad etish sababi: {"message": …}, {"detail": "…"} yoki {"detail": {"message"|"code"|"error": …}}."""
+    if not isinstance(j, dict):
+        return ""
+    d = j.get("detail")
+    if isinstance(d, dict):
+        d = d.get("message") or d.get("code") or d.get("error") or ""
+    elif isinstance(d, list):                               # tekshiruv xatolari: [{"msg": …}]
+        d = "; ".join(str(x.get("msg") or "") for x in d if isinstance(x, dict))
+    return " ".join(str(j.get("message") or d or j.get("error") or "").split())[:160]
 
 
 def _ts(v) -> int:
@@ -81,6 +103,43 @@ class _Tpls(HTMLParser):
             self.items.append({"id": d["data-t"], "title": d.get("data-title", ""), "kind": d.get("data-kind", "")})
 
 
+class _Statuses(HTMLParser):
+    """Lid statuslari: chatlar sahifasidagi <select id="lstatus"> variantlari — (qiymat, nomi)."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.items: list[tuple[str, str]] = []
+        self._in = False
+        self._opt = None
+
+    def handle_starttag(self, tag, attrs):
+        d = {k: (v or "") for k, v in attrs}
+        if tag == "select":
+            self._in = d.get("id") == "lstatus" or (d.get("name") == "status" and not self.items)
+        elif tag == "option" and self._in:
+            self._opt = [d.get("value", ""), ""]
+
+    def handle_data(self, data):
+        if self._opt is not None:
+            self._opt[1] += data
+
+    def handle_endtag(self, tag):
+        if tag == "option" and self._opt is not None:
+            v, label = self._opt[0], " ".join(self._opt[1].split())
+            if v and all(v != x for x, _l in self.items):
+                self.items.append((v, label or v))
+            self._opt = None
+        elif tag == "select":
+            self._in = False
+
+
+def parse_statuses(html: str) -> list[tuple[str, str]]:
+    p = _Statuses()
+    p.feed(html)
+    p.close()
+    return p.items
+
+
 def parse_rows(html: str) -> list[dict]:
     p = _Rows()
     p.feed(html)
@@ -119,6 +178,8 @@ class CrmSession:
         self.csrf = ""
         self.lock = asyncio.Lock()
         self.ask_pin = None
+        self.status_opts: list[tuple[str, str]] = []      # lid statuslari (kirganda chatlar sahifasidan)
+        self._plain: dict[bool, object] = {}                # oxirgi marta CRM qabul qilgan til yo'li (matnli/matnsiz)
 
     def _session(self):
         if self._make is not None:
@@ -155,6 +216,7 @@ class CrmSession:
                 raise CrmError("CRM kirgandan keyin ham kirish sahifasiga qaytardi")
             html = await r.text(errors="ignore")
         self.csrf = CP._csrf(html)
+        self.status_opts = parse_statuses(html) or self.status_opts
         if not self.csrf:
             await self._fresh_csrf()
 
@@ -192,8 +254,8 @@ class CrmSession:
         if st == 401 or (st in (301, 302, 303, 307) and "/auth/" in loc):
             raise _Expired()
         if st >= 400:
-            why = (j.get("message") or j.get("error")) if isinstance(j, dict) else ""
-            raise CrmError(f"CRM rad etdi: {why or ''} ({st})".replace(":  (", " (").replace(": (", " ("))
+            why = _why(j)
+            raise CrmError(f"CRM rad etdi: {why} ({st})" if why else f"CRM rad etdi ({st})", st)
         return body if text else j
 
     async def call(self, method: str, path: str, **kw):
@@ -235,21 +297,14 @@ class CrmSession:
             raise CrmError("CRM faylni qabul qilmadi")
         return j
 
-    async def translate(self, text_ru: str) -> str:
-        try:
-            j = await self.call("POST", "/chats/templates/translate", js={"text_ru": text_ru})
-        except CrmError:
-            return ""
-        return (j.get("uz") or "") if isinstance(j, dict) and not j.get("error") else ""
-
     async def add_template(self, folder: str, title: str, kind: str, file: dict | None = None, file_name: str = "",
                            text: str = "") -> str:
-        """Shablon qo'shadi va uning CRM ID sini qaytaradi."""
+        """Shablon qo'shadi va uning CRM ID sini qaytaradi. Matn tarjima qilinmaydi: rus va o'zbek matni — egasi
+        yozganining o'zi (chat qaysi tilda bo'lsa ham aynan shu matn ketadi)."""
         body = {"scope": "own", "title": title[:80], "description": "", "stage": None, "folder": folder,
                 "auto_name": False}
         if kind == "text" or text:
-            uz = await self.translate(text) if text else ""
-            body.update(text_ru=text, text_uz=uz or text)
+            body.update(text_ru=text, text_uz=text)
         if kind != "text":
             body.update(file=file["id"], file_kind=kind, file_name=file_name)
             if kind == "voice":
@@ -266,14 +321,41 @@ class CrmSession:
         return str(tid)
 
     # ------------------------------------------------------------ chatlar va yuborish
-    async def chats(self, folder: str = "all") -> list[dict]:
-        html = await self.call("GET", f"/chats/list?folder={quote(folder)}&q=&status=&tag=&pick=&view=&who=&open=",
-                               text=True)
+    async def chats(self, folder: str = "all", status: str = "") -> list[dict]:
+        html = await self.call("GET", f"/chats/list?folder={quote(folder)}&q=&status={quote(status, safe='')}"
+                                      "&tag=&pick=&view=&who=&open=", text=True)
         return parse_rows(html)
 
-    async def send_template(self, chat: str, tid: str, key: str, has_text: bool = False) -> None:
-        await self.call("POST", f"/chats/{quote(str(chat), safe='')}/catalog/send",
-                        js={"items": [{"t": tid, "key": key}], "plain": False if has_text else None})
+    async def statuses(self) -> list[tuple[str, str]]:
+        """Lid statuslari (qiymat, nomi) — CRM'dagi «Статус» filtri. Kirishda olinadi; bo'lmasa — qayta kiriladi."""
+        if not self.status_opts:
+            async with self.lock:
+                await self.sign_in()
+        return list(self.status_opts)
+
+    async def send_template(self, chat: str, tid: str, key: str, texts: bool = False) -> None:
+        """Shablonni chatga yuboradi — xodim katalogdan «Отправить» bosgandek. «plain» — chat tarjimasiz yo'ldami (mijoz
+        rus deb belgilangan yoki xodimning «Переводить мои ответы» o'chiq): buni chat sahifasi aytadi, bot esa chatni
+        ochmaydi. Shuning uchun avval o'zbekcha yo'l; CRM 409/422 desa (yo'l mos emas) — boshqa yo'l, o'z kaliti bilan
+        (rad etilgani yuborilmagan — ikki marta ketmaydi). Shablonda rus va o'zbek matni bir xil — qaysi yo'l bo'lsa ham
+        egasi yozgani ketadi. Ovozli shablonning matni yo'q hisoblanadi (CRM o'zi shunday: «plain» bo'sh)."""
+        ways = [False, True, None] if texts else [None, False, True]
+        first = self._plain.get(texts, ways[0])            # shu seansda oxirgi marta o'tgan yo'l — birinchi
+        path = f"/chats/{quote(str(chat), safe='')}/catalog/send"
+        last = CrmError("CRM rad etdi")
+        for plain in [first] + [w for w in ways if w != first]:
+            # har yo'lning o'z doimiy kaliti: qayta urinishda ham CRM ikki marta yubormaydi
+            k = key if plain == ways[0] else str(uuid.uuid5(uuid.NAMESPACE_URL, f"{key}:plain:{plain}"))
+            try:
+                await self.call("POST", path, js={"items": [{"t": tid, "key": k}], "plain": plain})
+            except CrmError as exc:
+                if exc.status not in REFUSED:
+                    raise
+                last = exc
+                continue
+            self._plain[texts] = plain
+            return
+        raise last
 
 
 class CrmHub:
@@ -299,7 +381,7 @@ class CrmHub:
     def session(self, acc_id: int, ask_pin=None) -> CrmSession:
         bot = self.bot_username()
         if not bot:
-            raise CrmError("CRM boti ko'rsatilmagan — 🌐 CRM Push → 🤖 CRM boti")
+            raise CrmError("CRM boti ko'rsatilmagan — 📣 Push → ⚙️ Sozlamalar → 🤖 CRM boti")
         client = self.client_of(acc_id)
         if client is None:
             raise CrmError("akkaunt ulanmagan")

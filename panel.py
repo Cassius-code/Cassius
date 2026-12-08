@@ -182,6 +182,8 @@ async def main_menu(ctx, r: Req):
                f"{'🟢' if (not accs or online == len(accs)) else '🟡'} {r.L('Push', 'Пуш')} {online}/{len(accs)} · "
                f"{'🟢' if group_ok else '🔴'} «Проёб»")
     pu = ctx.pusher
+    if getattr(ctx, "crm_pusher", None) is not None and ctx.crm_pusher.running:
+        pu = ctx.crm_pusher                                # 📣 Push — CRM orqali (eski Telegram Push menyuda yo'q)
     pushline = (f"📣 {r.L('Push ketyapti', 'Идёт Пуш')} — <b>{h(pu.progress_text or '…')}</b>"
                 if pu is not None and pu.running else None)
     head = title("◆", "RD CONTROL", f"{when} · " + (r.L("🟢 ishlayapti", "🟢 работает") if alive else

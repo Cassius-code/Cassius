@@ -1,11 +1,11 @@
-"""📣 Push: matn/media, papkalar (akkaunt, soni), sozlamalar, yuborish (soatga qarab tartib), jurnal."""
+"""Eski Telegram Push ekranlari (matn/media, papkalar, sozlamalar, jurnal). 2026-12-08 dan 📣 Push — CRM orqali
+(panel_crm); bu ekranlar menyuda yo'q, faqat eski xabarlardagi tugmalar va 🧾 Push natijasi (tahlil) uchun qoldi."""
 from __future__ import annotations
 
 import logging
 import os
 import re
 import uuid
-from datetime import datetime
 
 from . import people as P
 from . import push_lib as L
@@ -78,72 +78,11 @@ def slot_info(ctx, r: Req, slot: str) -> tuple[str, str]:
     return head, " ".join(x for x in (order, busy) if x)
 
 
-def current_lines(ctx, r: Req) -> list[str]:
-    """📚 Hozirgi Push: bot bergan nom, matn boshi, media, nechta lid olgan."""
-    cur = ctx.pusher.current()
-    if cur is None:
-        return [r.L("<i>Push yo'q — «🆕 Yangi Push» bosing yoki matn yozing.</i>",
-                    "<i>Пуша нет — нажмите «🆕 Новый Пуш» или напишите текст.</i>")]
-    text = (cur["text"] or "").strip()
-    media = L.media_of(cur)
-    kinds = KIND_RU if r.lang == "ru" else KIND_UZ
-    preview = h(text[:140]) + ("…" if len(text) > 140 else "") if text else r.L("<i>matn yo'q</i>", "<i>нет текста</i>")
-    got = L.got_count(ctx.db, cur["id"])
-    out = [f"<b>📚 {h(L.label(cur, r.lang, ctx.tz))}</b>" + (f" <i>({h(cur['note'])})</i>" if cur["note"] else ""),
-           preview]
-    if media:
-        out.append(f"📎 {kinds.get(media['kind'], media['kind'])}")
-    out.append(r.L(f"Olgan: <b>{got}</b> ta lid — ularga bu Push boshqa ketmaydi",
-                   f"Получили: <b>{got}</b> лидов — им этот Пуш больше не уйдёт"))
-    return out
-
-
-@screen("u", "full")
 async def push_menu(ctx, r: Req):
-    ui.view(r, "u")                                        # jonli yangilanadi (raqamlar shu yerda)
-    db, pu = ctx.db, ctx.pusher
-    plan = []
-    for f in P.folders(db):
-        if not f["push_on"]:
-            continue
-        n = f["push_limit"] or db.get_int("push_limit")
-        plan.append(f"📁 {h(f['name'])} → {state_icon(ctx, f['push_account_id'])} {h(acc_name(ctx, f['push_account_id']))}"
-                    f" · <b>{n or r.L('hammasi', 'все')}</b>")
-    base = db.get("push_base_from") or "2026-08-28"
-    parts = [title("📣", r.L("PUSH", "ПУШ"), r.L("issiq lidlarga xabar", "сообщение горячим лидам")), "",
-             card(current_lines(ctx, r)),
-             card([f"<b>{r.L('Papkalar', 'Папки')}</b>"] + (plan or [r.L("Push yoqilgan papka yo'q", "Нет папок с Пушем")]) +
-                  [f"📅 {r.L('Baza', 'База')}: {dstr(base)} {r.L('dan keyin o‘zi yozgan lidlar', 'и позже (писали сами)')}" +
-                   base_state(ctx, r)] + ([r.L("🧪 Haqiqiy ta'sir — yoqiq (har 10 lidning 1 tasi — nazorat)",
-                                              "🧪 Истинный эффект — вкл (каждый 10-й лид — контроль)")]
-                                         if db.flag("push_control") else []))]
-    if pu.running:
-        parts.append(card([f"⏳ {r.L('Yuborilmoqda', 'Идёт рассылка')} — <b>{h(pu.progress_text or '…')}</b>",
-                           r.L("<i>Raqamlar shu yerda o'zi yangilanadi. Menyuga o'tsangiz ham Push davom etadi.</i>",
-                               "<i>Цифры обновляются здесь сами. Можно уйти в меню — рассылка продолжится.</i>")]))
-    elif pu.last_report:
-        ts, res = pu.last_report
-        parts.append(card([f"{report_lines(ctx, r, res)[0]} · {datetime.fromtimestamp(ts, ctx.tz):%d.%m %H:%M}"]
-                          + report_lines(ctx, r, res)[1:]))
-    rows = []
-    if pu.running:
-        rows.append([(r.L("⏹ To'xtatish", "⏹ Остановить"), "ux")])
-    else:
-        cont = pu.continuable()
-        if cont:                                           # oxirgi Push bitmay qolgan — faqat qolganini yuborish
-            rows.append([(r.L(f"▶️ Davom ettirish — qolgan {cont[1]} ta", f"▶️ Продолжить — осталось {cont[1]}"),
-                          "uc")])
-        rows.append([(r.L("🌅 Ertalabki", "🌅 Утренний"), "us:morning"), (r.L("☀️ Kunduzgi", "☀️ Дневной"), "us:day"),
-                     (r.L("🌙 Kechki", "🌙 Вечерний"), "us:evening")])
-        rows.append([(r.L("🔎 Lupa push (faqat 🔎 belgililarga)", "🔎 Пуш лупе (только с 🔎)"), "us:lupa")])
-        rows.append([(r.L("🧪 Test (o'zimga)", "🧪 Тест (себе)"), "ut")])
-    rows += grid([(r.L("✏️ Matn", "✏️ Текст"), "ue"), (r.L("📎 Media", "📎 Медиа"), "um"),
-                  (r.L("📚 Kutubxona", "📚 Библиотека"), "ul"), (r.L("🆕 Yangi Push", "🆕 Новый Пуш"), "un"),
-                  (r.L("📁 Papkalar", "📁 Папки"), "uf"), (r.L("⚙️ Sozlamalar", "⚙️ Настройки"), "uo"),
-                  (r.L("🧾 Natija", "🧾 Результат"), "uh")])
-    rows.append([(r.L("🌐 CRM Push", "🌐 CRM Пуш"), "xc")])
-    rows.append(nav(r))
-    return ui.join(*parts), kb(*rows)
+    """📣 Push — endi CRM orqali (panel_crm.home). Eski Telegram Push tugmalari (✏️ Matn, 📎 Media, 📚 Kutubxona,
+    📁 Papkalar, 🔎 Lupa push, 🧪 Test) menyudan olib tashlandi (egasi, 2026-12-08); eski ekranlar shu yerga qaytadi."""
+    from .panel_crm import home
+    return await home(ctx, r)
 
 
 # ───────────────────────── yuborish

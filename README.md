@@ -288,44 +288,13 @@ Bitta bot: zaderjka nazorati, stavka, «доброе утро», tanaffus, jarim
     (🧹 tozalash unga tegmaydi; egasi, 2026-11-17).
   - **💵 Faqat zp** admini (⚙️ → 👮 Adminlar): faqat jami kassa, jami zp va har xodimning kassa / $ / zp si.
     Foizlar, PDF, o'zgartirish, sizning va Arturning ulushi — ko'rinmaydi.
-- **📣 Push.** Har papka o'z akkauntidan, faqat qo'lda: «🌅 Ertalabki» yoki «☀️ Kunduzgi» tugmasi (soatga
-  qaramaydi — 15:00 da ham ertalabki bo'lishi mumkin).
-  **🔎 Lupa:** oddiy 🌅 ☀️ 🌙 Push 🔎 belgili lidlarga bormaydi; ularga — 📣 menyudagi alohida **«🔎 Lupa push»**
-  tugmasi (xuddi shu Push, faqat 🔎 lidlarga; 🔍 ham lupa hisoblanadi). Qaysi belgilarga Push bormasligi —
-  ⚙️ Sozlamalar → **🔎 Push bormaydi**: belgilar tugma bo'lib turadi (topiklarda bor belgilar va soni), yozish shart
-  emas; zaderjka nazoratiga ta'sir qilmaydi.
-  **⏱ Bo'lib yuborish** (⚙️ Sozlamalar): Hammasi birdan · 5 daqiqada 5 ta · 10 daqiqada 7 ta · 10 daqiqada 8 ta — har
-  papkaga N ta, keyin tanaffus (panelda «⏳ RD 1 → 12:45»); tasdiqlashda taxminiy vaqt shunga qarab.
-  **Tartib — hamma Push turida bir xil: eng oxirgi kelgan lid (topik ochilgan vaqti) birinchi, keyin eskiroqlari**
-  (egasi, 2026-11-17). 🌅 ertalabki — faqat bugun gaplashmaganlarga; ☀️ kunduzgi, 🌙 kechki, 🔎 lupa — hammaga.
-  Tasdiqlashda: «bugun kelgan · kecha kelgan · shu hafta kelgan · eskiroq» — nechtadan. Har papkaga aynan siz yozgan son.
-  **Hozir gaplashayotganga yubormaydi:** ⚙️ «⏳ Jim turgan» (masalan 90 daq) ichida lid yoki xodim yozgan bo'lsa —
-  ro'yxatga kirmaydi va **yuborish paytida ham qayta tekshiriladi** (Push uzoq ketsa, ayniqsa bo'lib yuborishda, orada
-  gaplashib qolgani o'tkaziladi; natijada «⏭ Hozir gaplashayotgani uchun o'tkazildi: N»). Yarim tundan oldin
-  gaplashgan bo'lsa ham hisobga olinadi.
-  **📚 Kutubxona:** har Push — raqam (nomini bot beradi: «№7 · 🎤 ovozli · 29.10 14:30»), mazmuni o'qilmaydi.
-  Bitta raqam bitta lidga HECH QACHON ikki marta ketmaydi; boshqa raqam — ketishi mumkin (3 soat oraliq bilan).
-  Tahrirlash — raqam o'sha; «🆕 Yangi Push» — yangi raqam; aynan bir xil matn/fayl — eski raqam deb taniladi.
-  Tasdiqlashda: «shu Push'ni oldin olgan — N». 🧾 Natija — har raqam bo'yicha.
-  🧪 Haqiqiy ta'sir (⚙️, ixtiyoriy): har 10 lidning 1 tasiga yuborilmaydi (taqqoslash uchun), o'rniga boshqasi —
-  son kamaymaydi.
-  Baza — 28.08.2026 dan keyin o'zi yozgan har bir lid (yangi kelgani ham, eskisi ham). Bot ularni bir marta to'liq
-  tekshiradi (tugagach xabar keladi; qayta: 📣 Push → ⚙️ → 🔍 Bazani tekshirish). Sana: 📣 Push → ⚙️.
-  CRM'ning o'z xabarlari («Статус: …», «Реквизиты отправлены», /rek /status buyrug'iga javob va menyusi) «lid o'zi
-  yozdi» hisoblanmaydi.
-  ⏹ bosilsa — Push to'xtaydi va darhol «▶️ Davom ettirish» chiqadi: faqat hali olmaganlarga, ikki marta yuborilmaydi.
-  Papkaga akkaunt: 📣 Push → 📁 Papkalar → papka → 📲 Akkaunt (➕ yangisini shu yerning o'zida ulash mumkin).
-  Push ketayotganda sonini o'zgartirsangiz (⚙️ → 🔢 Soni yoki papkaning o'z soni) — darhol shu son bilan davom etadi.
-  «Проёб»da Push paneli (hamma ko'radi): nima ketyapti (matn / ovozli …), har RD — nechtadan nechtasi. Tugagach —
-  shu xabarga javob qilib xodimlar belgilanadi («Пуш завершён … будьте на связи»), panel 5 daqiqada o'chadi.
-  O'chirish: 📣 Push → ⚙️ → 👥 Guruhda panel.
-  Push paytida bot yangilansa (GitHub'ga yuklasangiz) yoki qayta ishga tushsa — Push o'zi joyidan davom etadi:
-  yuborilganlarga qayta yubormaydi, son o'sha. ⏹ bilan to'xtatilgani davom etmaydi.
-  Telegram akkauntga «kuting» desa (FloodWait) — o'sha papka kutadi (30 daqiqagacha), ekranda «⏳ RD 9 → 12:44»,
-  keyin o'zi davom etadi (sekinroq); boshqa papkalar to'xtamaydi. Kutish uzoqroq bo'lsa — papka to'xtaydi va Push
-  ekranida «▶️ Davom ettirish — qolgan N ta» chiqadi: faqat yetmay qolgan papkalar o'z sonigacha yuboriladi.
-  Rasm/video/ovozli fayl Telegram'ga bir marta yuklanadi; Telegram uning havolasini eskirgan desa
-  (`FileReferenceExpiredError`) — bot faylni qayta yuklab shu lidga yana yuboradi, Push to'xtamaydi.
+- **📣 Push** — endi CRM orqali: pastdagi «📣 Push (CRM orqali, vaqtincha)» bo'limi. Eski Telegram Push (📁 Papkalar,
+  papkaga akkaunt, 🔎 Lupa push, matn/media, «Проёб»dagi Push paneli) 2026-12-08 da menyudan olib tashlandi (egasi:
+  «eski keraksizlarini olib tashla», «papkalar kermas», «lupa push keremas»); kodi va eski natijalari saqlangan
+  (📈 Tahlil → 📣 Push natijasi).
+  Baza — 28.08.2026 dan keyin o'zi yozgan har bir lid (📊 Lid bazasi uchun): bot Telegram topiklarini bir marta to'liq
+  tekshiradi (tugagach xabar keladi), 📅 Baza sanasi o'zgarsa (📣 Push → ⚙️) — qaytadan. CRM'ning o'z xabarlari
+  («Статус: …», «Реквизиты отправлены», /rek /status buyrug'iga javob va menyusi) «lid o'zi yozdi» hisoblanmaydi.
 - **📊 Hisobotlar.** Faqat buyruq bilan: shaxsiy chatda `/hisobot`, guruhda `/statistika` (🥇🥈🥉 bilan).
 - **📊 Lid bazasi** (📊 Hisobotlar → 📊 Lid bazasi). Har RD: 📦 jami (baza sanasidan keyin o'zi yozganlar), 🆕 bugun va
   shu hafta yangi; 💬 bugun va 7 kunda yozganlar, 💤 qotib qolgan, 📉 soviyotgan; ⏱ javob kutyapti (🔴 zaderjka),
@@ -337,7 +306,8 @@ Bitta bot: zaderjka nazorati, stavka, «доброе утро», tanaffus, jarim
     kelgan lidlar — bugun kelgan yangi lid «soviyotgan» hisoblanmaydi.
   - 💳 Kartalar — xodim topikda `/rek /dep /cash` yozsa, «lidga karta ketdi». Har RD: necha marta, qaysi lidga.
   - ⚡ Tezlik → karta va 🏆 G'oliblar — javob tezligi kartaga qanday ta'sir qiladi, eng yaxshi xodimlar formulasi.
-  - 📣 Push natijasi (📣 Push → 🧾) — har raqam bo'yicha: 90 daqiqada nechta lid yozdi, 24 soatda nechtasiga karta.
+  - 📣 Push natijasi (eski Telegram Push'lar) — har raqam bo'yicha: 90 daqiqada nechta lid yozdi, 24 soatda
+    nechtasiga karta.
   - 📈 G'ayrioddiy o'zgarish — har dushanba ertalab sizga: o'tgan hafta oldingi 3 haftadan keskin farq qilgan narsalar
     (javob tezligi, zaderjka, kech qolish, karta, kassa; RD bo'yicha — yangi lidlar, karta, zaderjka).
   - Hammasini yoqish/o'chirish, kunlar va karta buyruqlari: ⚙️ Sozlamalar → 🧩 Qo'shimcha funksiyalar.
@@ -469,42 +439,60 @@ va shu bo'lim dastur fayllari olinmaydi.
 kutubxonalarsiz). Bitta chat — ro'yxatdagi ID'li lid chati (voronka/shablon bo'limlari emas); menyu ichidagi tablar va
 alohida yozuvlar (masalan bitta chek) olinmaydi.
 
-## 🌐 CRM Push (vaqtincha)
+## 📣 Push (CRM orqali, vaqtincha)
 
 CRM'ning o'z avto Push'i ishlamayapti — Push'ni bot CRM orqali qiladi (egasi, 2026-12-08: «uzim vaqtinchalik qib
-turishim uchun kerak sherigim ikkalamizga»). 📣 Push → «🌐 CRM Push».
+turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sherik ham botdan to'liq foydalanadi (botda
+kamida «to'liq» admin bo'lsin) — hammasi bitta CRM akkaunti orqali.
 
-1. **🤖 CRM boti** — CRM ochiladigan botning username'i (`crm_bot`).
-2. **📲 Akkauntlar** — Push qaysi akkauntlar orqali ketadi (asosiy akkaunt va ⚙️ → 📲 Push akkauntlar; CRM'ga ruxsati bor
-   xodim akkaunti). Har birining soni (🔢; 0 — ⚙️ Push sozlamasidagi umumiy son) va «🔐 Kirishni tekshirish». Yangi
-   qurilmaga CRM PIN so'rasa — bot shu chatda so'raydi (xabar darhol o'chadi, PIN saqlanmaydi), qurilma kaliti
-   `crm_key:<akkaunt>`.
+1. **⚙️ Sozlamalar** — eski Push sozlamalarining o'zi: 🔢 bir martada nechta (0 — hammasiga), ⚡ tezlik, ⏱ bo'lib
+   yuborish, ⏳ jim turgan, 🔁 takror (kamida 3 soat), 🗓 davr (7 / 14 / 30 / 60 kun, hammasi yoki 📆 sana oralig'i),
+   📅 baza sanasi. CRM ulanishi ham shu yerda:
+   - **🤖 CRM boti** — CRM ochiladigan botning username'i (`crm_bot`).
+   - **📲 Akkaunt** — bitta (egasi: «bitta akkount ulanadi va unda crm boladi tamom»): CRM shu akkauntda ochiladi, Push
+     va shablonlar shu akkaunt orqali ketadi. Tanlov — asosiy akkaunt va ⚙️ → 📲 Push akkauntlar. Hali tanlanmagan
+     bo'lsa — oldin yoqilgan birinchi akkaunt olinadi.
+   - **🔐 Kirishni tekshirish** — CRM'ga kirib ko'radi: «PUSH» papkasidagi shablonlar, chatlar va lid statuslari soni.
+     Yangi qurilmaga CRM PIN so'rasa — bot shu chatda so'raydi (xabar darhol o'chadi, PIN saqlanmaydi), qurilma
+     kaliti `crm_key:<akkaunt>`.
+2. **🏷 Statuslar** — CRM'dagi lid statuslari tugma bo'lib turadi (ro'yxat CRM'ning o'zidan). Push faqat belgilangan
+   (✅) statusdagi lidlarga ketadi; hech biri belgilanmasa — hammasiga (egasi: «lid statuslarini tanlab chiqaman qolda
+   knopka bosib»).
 3. **➕ Yangi Push** — botga 🎤 ovozli, ⭕ кружок, 🎬 video, 🖼 rasm, fayl (20 MB gacha — Telegram bot shundan kattasini
-   yuklab bermaydi) yoki matn yuboriladi, keyin nomi (yoki `-`). Bot uni har yoqilgan akkauntning CRM'idagi **alohida
-   «PUSH» papkasiga** shablon qilib qo'shadi (oddiy shablonlarga aralashmaydi; papka yo'q bo'lsa — yaratadi). Media
-   ostidagi yozuv — shablon matni (rus, CRM o'zi o'zbekchaga tarjima qiladi). CRM кружок'ni qabul qilmasa — video bo'lib
-   qo'shiladi. Har Push — raqam (№); oxirgi qo'shilgani hozirgi Push bo'ladi (📚 Push'lar — tanlash, ro'yxatdan olib
-   tashlash; CRM'dagi shablon o'chmaydi).
-4. **📎 Shablon qo'shish** — oddiy shablon (Push emas; CRM'da «Мои» — faqat qo'shilgan akkaunt ko'radi). Kimga —
-   yoqilgan akkauntlar belgilanadi (masalan faqat o'zimga yoki ikkalamizga). Papka — CRM'dagi papkalardan tanlanadi
-   yoki «✏️ Yangi papka» nomi yoziladi (40 belgigacha; CRM'da yo'q bo'lsa bot ochadi; «PUSH» — mumkin emas). Keyin video,
-   ovoz, кружок, rasm, fayl yoki matn yuboriladi yoki pereslat qilinadi, nomi yoziladi — shu nom bilan qo'shiladi va bot
-   keyingisini kutadi. Sherik ham botdan o'zi foydalanishi mumkin: uning akkaunti ⚙️ → 📲 Push akkauntlar orqali ulangan
-   va «📲 Akkauntlar»da yoqilgan bo'lsin, o'zi botda kamida «to'liq» admin bo'lsin. PIN kerak bo'lsa — avval
-   «🔐 Kirishni tekshirish».
-5. **🌅 / ☀️ / 🌙** — tasdiqlab, yuborish. Kimga — botdagi Push qoidalari bilan: har akkaunt o'z chatlariga (CRM «Все»
-   ro'yxati); «Ждут ответа» va o'qilmagan xabarli chatlarga — yo'q; hozir gaplashayotganlarga (⚙️ jim turish daqiqasi
-   ichida) — yo'q; 🌅 — faqat bugun gaplashmaganlar; bitta raqamli Push bitta chatga hech qachon ikki marta ketmaydi,
-   Push'lar orasida kamida 3 soat; davr, baza sanasi, tezlik va ⏱ bo'lib yuborish — ⚙️ Push sozlamalaridan. Tartib —
-   oxirgi xabari yangisidan eskisiga. Yuborish paytida har daqiqada ro'yxat qayta tekshiriladi (gaplashib qolganlar
-   o'tkaziladi). ⏹ — to'xtatish; 🧾 Natija — oxirgi 10 ta.
+   yuklab bermaydi) yoki matn yuboriladi yoki pereslat qilinadi, keyin nomi (yoki `-`). Bot uni CRM'dagi **alohida
+   «PUSH» papkasiga** shablon qilib qo'shadi (oddiy shablonlarga aralashmaydi; papka yo'q bo'lsa — yaratadi). CRM
+   кружок'ni qabul qilmasa — video bo'lib qo'shiladi. Har Push — raqam (№); oxirgi qo'shilgani hozirgi Push bo'ladi
+   (📚 Push'lar — tanlash, ro'yxatdan olib tashlash; CRM'dagi shablon o'chmaydi).
+4. **🌅 / ☀️ / 🌙** — tasdiqlab, yuborish (soatga qaramaydi). Tasdiqlashda: oxirgi yozishmasi bugun · kecha · shu hafta ·
+   eskiroq — nechtadan, jami va taxminiy vaqt, nechtasi mos kelgani va kimlar nima uchun o'tkazilgani. Kimga:
+   - CRM «Все» ro'yxati, 🏷 statuslar bo'yicha;
+   - «Ждут ответа» va o'qilmagan xabarli chatlarga — yo'q (ularga javob kerak);
+   - hozir gaplashayotganlarga (⏳ jim turgan daqiqasi ichida lid yoki xodim yozgan) — yo'q; yuborish paytida ham har
+     daqiqada qayta tekshiriladi (natijada «⏭ Gaplashib qolgani uchun o'tkazildi: N»);
+   - 🌅 — faqat bugun gaplashmaganlar; ☀️ / 🌙 — hammasi;
+   - bitta raqamli Push bitta chatga hech qachon ikki marta ketmaydi; bir chatga Push'lar orasida kamida 🔁 takror;
+   - 🗓 davr va 📅 baza — oxirgi yozishma vaqti bo'yicha.
 
+   Tartib — eski Push'dagidek: oxirgi yozishmasi eng yangisidan eskisiga. ⏹ — to'xtatish; 🧾 Natija — oxirgi 10 ta.
+5. **📎 Shablon qo'shish** — oddiy shablon (Push emas; CRM'da «Мои» — faqat 📲 CRM akkaunti ko'radi): papkani tanlang
+   yoki «✏️ Yangi papka» nomini yozing (40 belgigacha; CRM'da yo'q bo'lsa bot ochadi; «PUSH» — mumkin emas) → video,
+   ovoz, кружок, rasm, fayl yoki matn yuboring yoki pereslat qiling → nomini yozing — shu nom bilan qo'shiladi va bot
+   keyingisini kutadi. «✅ Tayyor» — tugatish.
+
+- **Matn tarjima qilinmaydi** (egasi: «man nima yuborsam nima bolishidan qattiy nazar shu tilda ketishi kerak»):
+  shablonning ikkala tili (`text_ru`, `text_uz`) — aynan siz yozgan matn, shuning uchun lid tili adashib o'zgartirilgan
+  bo'lsa ham o'sha matn ketadi. CRM bir yuborish yo'lini rad etsa (409/422 — masalan «Переводить мои ответы» sozlamasi
+  boshqacha bo'lsa), bot boshqa yo'l bilan qayta yuboradi (ovozli — tilsiz) va keyingi chatlarga ishlagan yo'lni oladi.
+- **Xato bo'lsa:** CRM'ning o'z sababi ko'rsatiladi («CRM rad etdi: … (409)»). Ketma-ket 3 ta chatga yuborilmasa — Push
+  to'xtaydi («3 ta ketma-ket, to'xtatildi»). Akkauntda shu Push shabloni bo'lmasa — «➕ Yangi Push» bilan qayta qo'shing.
 - **Yozishmalar o'qilmaydi:** chat ochilmaydi, «прочитано» bo'lmaydi; ro'yxatdan faqat chat ID, oxirgi xabar vaqti va
   o'qilmaganlar soni olinadi (ism, xabar, raqam — yo'q). Yuborish — xodim shablonni chatga yuborgandagidek
   (`/chats/<chat>/catalog/send`), har Push+chat o'z kaliti bilan (CRM bir xil kalitni ikki marta yubormaydi).
-- **Cheklovlar:** CRM ro'yxati har papkada eng ko'pi 300 ta oxirgi chatni beradi — Push shular orasidan; «gaplashgan vaqt»
-  — CRM'dagi oxirgi xabar vaqti (lid qachon kelgani CRM ro'yxatida yo'q; oxirgi xabar bizning Push bo'lsa — Push'dan
-  oldingi vaqt olinadi).
+- **«Oxirgi yozishma»** — CRM'dagi oxirgi xabar vaqti (lid yoki xodim yozgan; lid qachon kelgani CRM ro'yxatida yo'q).
+  Oxirgi xabar bizning Push bo'lsa — Push'dan oldingi vaqt olinadi.
+- **300 nima:** CRM chatlar ro'yxatini bitta so'rovda eng ko'pi 300 ta (eng yangilari) qilib beradi. Bot har statusni
+  alohida so'raydi — status tanlansa, har statusdan 300 tagacha. Ro'yxat 300 ga yetsa — tasdiqlashda va natijada
+  ogohlantiradi (undan eskilari ko'rinmadi); yetmasa — hech narsa demaydi.
 
 ## Buyruqlar
 
