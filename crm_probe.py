@@ -341,6 +341,32 @@ async def _rjson(resp) -> dict:
         return {}
 
 
+PIN_WHY = {
+    "pin_locked": "CRM PIN'i bloklangan (ko'p noto'g'ri urinish) — telefonda CRM'ni ochib «Забыли PIN?» orqali tiklang",
+    "pin_blocked": "CRM bu akkauntga PIN bilan kirishni yopgan — telefonda CRM'da «Забыли PIN?» orqali tiklang",
+    "pin_exists": "CRM PIN'ni qayta qo'yishni so'rayapti — telefonda CRM'ni ochib PIN'ni tasdiqlang",
+    "csrf": "CRM himoya kodini (csrf) qabul qilmadi",
+    "unauthorized": "CRM kirishni unutdi (sessiya tugagan) — qayta urining",
+    "invalid": "CRM kirishni unutdi (sessiya tugagan) — qayta urining",
+    "pin_not_set": "bu akkauntda CRM PIN'i hali qo'yilmagan — avval telefonda CRM'ga kirib PIN qo'ying",
+}
+
+
+async def _post(s, url: str, body: dict, hdr: dict, origin: str) -> tuple[int, dict]:
+    """JSON POST; CRM «csrf» desa — yangi himoya kodini (/api/v1/csrf) olib, bir marta qayta (sayt o'zi ham shunday
+    qiladi: app.js freshToken). Kirishdan keyin kod almashadi — eski sahifadagisi yaramaydi."""
+    async with s.post(url, json=body, headers=hdr) as r:
+        st, b = r.status, await _rjson(r)
+    if st == 403 and b.get("error") == "csrf":
+        async with s.get(origin + "/api/v1/csrf", headers={"X-Requested-With": "crm", "Referer": hdr.get("Referer", origin)}) as r:
+            tok = (await _rjson(r)).get("token") if r.status < 400 else None
+        if tok and tok != hdr.get("X-CSRF-Token"):
+            hdr["X-CSRF-Token"] = tok
+            async with s.post(url, json=body, headers=hdr) as r:
+                st, b = r.status, await _rjson(r)
+    return st, b
+
+
 async def sign_in(s, client, username: str, key: str, ask_pin) -> str:
     """CRM'ga kirish: Telegram ruxsati (+ qurilma kaliti); yangi qurilmaga — PIN (egasi botga yozadi). -> yangi kalit."""
     for attempt in (1, 2):
@@ -354,15 +380,15 @@ async def sign_in(s, client, username: str, key: str, ask_pin) -> str:
         if _csrf(html):
             hdr["X-CSRF-Token"] = _csrf(html)
         body = {"initData": init, **({"key": key} if key else {})}
-        async with s.post(origin + "/auth/tma", json=body, headers=hdr) as r:
-            st, b = r.status, await _rjson(r)
+        st, b = await _post(s, origin + "/auth/tma", body, hdr, origin)
         if st == 401 and b.get("error") == "device_key" and key and attempt == 1:
             key = ""                                    # eski kalit — CRM tanimadi: yangidan (PIN bilan)
             continue
         if st == 403 and b.get("error") == "no_access":
             raise ProbeError("bu akkauntga CRM'ga kirish ruxsati berilmagan")
         if st >= 400:
-            raise ProbeError(f"CRM kiritmadi ({st} {b.get('error', '')})".strip())
+            e = b.get("error", "")
+            raise ProbeError(f"{PIN_WHY.get(e, 'CRM kiritmadi')} ({st} {e})".replace(" )", ")"))
         if b.get("drop_key"):
             key = ""
         key = b.get("key") or key
@@ -379,8 +405,7 @@ async def sign_in(s, client, username: str, key: str, ask_pin) -> str:
                 pin = await ask_pin(note)
                 if not pin:
                     raise ProbeError("PIN kiritilmadi")
-                async with s.post(origin + "/auth/pin", json={"pin": pin, "nokey": True}, headers=ph_hdr) as r:
-                    st, b = r.status, await _rjson(r)
+                st, b = await _post(s, origin + "/auth/pin", {"pin": pin, "nokey": True}, ph_hdr, origin)
                 if st < 400:
                     return b.get("key") or key
                 e = b.get("error", "")
@@ -389,7 +414,7 @@ async def sign_in(s, client, username: str, key: str, ask_pin) -> str:
                 if e == "pin_wrong":
                     note = f"PIN noto'g'ri — qolgan urinish: {b.get('left', '?')}"
                     continue
-                raise ProbeError(f"CRM PIN'ni qabul qilmadi ({e or st}) — telefonda CRM orqali tiklang")
+                raise ProbeError(f"{PIN_WHY.get(e, 'CRM PIN’ni qabul qilmadi')} ({st} {e})".replace(" )", ")"))
             raise ProbeError("PIN 3 marta noto'g'ri")
         return key
     raise ProbeError("CRM kiritmadi")
