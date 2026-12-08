@@ -218,7 +218,8 @@ STRUCT_ATTRS = {"hx-get", "hx-post", "hx-put", "hx-patch", "hx-delete", "hx-targ
                 "autocomplete", "inputmode", "maxlength", "minlength", "required", "disabled", "hidden", "multiple",
                 "accept", "form", "formaction", "formmethod", "tabindex", "loading", "async", "defer"}
 JSONISH = {"hx-vals", "hx-headers"}
-VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+DATA_ENUM = {"data-kind", "data-attach", "data-action", "data-state", "data-mode", "data-type", "data-tab"}
+VOID ={"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
 
 
 def _mask_text(v: str) -> str:
@@ -259,6 +260,8 @@ def _mask_attr(name: str, value: str | None) -> str | None:
         v = re.sub(r':\s*"[^"]*"', ':"·"', value)
         return re.sub(r"\d+", "0", v)
     if n.startswith("data-"):
+        if n in DATA_ENUM and re.fullmatch(r"[a-z][a-z_\-]{0,23}", value):
+            return value                                # tugma turi (masalan data-kind="template") — yozuv emas
         return _mask_path(value) if value.startswith("/") else ("·" if value else "")
     if n in STRUCT_ATTRS:
         return _mask_text(value)
@@ -322,6 +325,28 @@ def skeleton(html: str) -> tuple[str, dict]:
     p.feed(html)
     p.close()
     return "\n".join(p.out), {"forms": p.forms, "calls": sorted(p.calls)}
+
+
+# Shablonlar (egasi, 2026-12-08: chatdagi 📎 skrepka → «shablon qo'shish», chatlar tepasidagi «shablon qo'shish» —
+# «o'rgansin, ammo chat o'qimasin»): shablonga olib boradigan havolalar — manzilida so'z bor yoki yonida «Шаблон» yozuvi.
+# Faqat GET (sahifani ko'rish); o'chirish/yuborish/chiqish kabi manzillarga umuman borilmaydi.
+TPL_WORD = re.compile(r"templ|snippet|canned|preset|attach|шаблон", re.I)
+URL_ATTR = re.compile(r"""\b(?:href|hx-get|data-[\w-]*(?:url|href|src|get))\s*=\s*["'](/[^"'#\s]+)["']""", re.I)
+TPL_NEAR = re.compile(r"""\b(?:href|hx-get|data-[\w-]*(?:url|href|src|get))\s*=\s*["'](/[^"'#\s]+)["'][^>]*>"""
+                      r"""(?:[^<]{0,120}<(?!/?(?:a|button|li)\b)[^>]*>){0,4}[^<]{0,120}шаблон""", re.I)
+UNSAFE = re.compile(r"delete|remove|/del\b|logout|signout|exit|send|archive|close|block|ban\b|/auth|/api/", re.I)
+STATIC_JS = re.compile(r"""<script\b[^>]*?\bsrc\s*=\s*["'](/static/[^"'?#]+\.m?js)(?:\?[^"']*)?["']""", re.I)
+JS_SKIP = ("htmx", "idiomorph", "telegram-web-app")       # tayyor kutubxonalar — CRM'ning o'z kodi emas
+MAX_TPL_PAGES = 6
+MAX_JS = 20
+
+
+def _tpl_links(html: str) -> list[str]:
+    import html as _h
+    found = [m.group(1) for m in URL_ATTR.finditer(html) if TPL_WORD.search(m.group(1))]
+    # «yonida Шаблон yozuvi» — ID'li manzil (lid chati) bo'lsa olinmaydi: lid xabarida shu so'z bo'lishi mumkin
+    found += [u for u in (m.group(1) for m in TPL_NEAR.finditer(html)) if "{id}" not in _mask_path(u)]
+    return [u for u in dict.fromkeys(_h.unescape(u) for u in found) if not UNSAFE.search(u)]
 
 
 async def init_data(client, username: str) -> tuple[str, str]:
@@ -441,6 +466,13 @@ async def pages(client, username: str, key: str, ask_pin, session_factory=None) 
         root = f"{urlsplit(base).scheme}://{urlsplit(base).netloc}"
         want = [("bosh_sahifa", root + "/"), ("chatlar", root + "/chats")]
         got_chat = False
+        links: list[str] = []                           # shablonga olib boradigan havolalar
+        scripts: list[str] = []                         # /static/*.js — kirgandan keyin yuklanadigan dastur fayllari
+
+        def harvest(h: str) -> None:
+            links.extend(_tpl_links(h))
+            scripts.extend(m.group(1) for m in STATIC_JS.finditer(h))
+
         for label, u in want:
             async with s.get(u, allow_redirects=True) as r:
                 if "/auth/" in str(r.url.path):
@@ -449,6 +481,7 @@ async def pages(client, username: str, key: str, ask_pin, session_factory=None) 
             sk, meta = skeleton(html)
             out[label] = sk
             info[label] = meta
+            harvest(html)
             if label == "chatlar" and not got_chat:
                 m = re.search(r'href=["\'](/chats/[A-Za-z0-9_\-]+)["\']', html)
                 if m:
@@ -458,7 +491,55 @@ async def pages(client, username: str, key: str, ask_pin, session_factory=None) 
                     sk2, meta2 = skeleton(h2)
                     out["bitta_chat"] = sk2
                     info["bitta_chat"] = meta2
+                    harvest(h2)
+                    del h2
             del html                                    # asl sahifa saqlanmaydi
+        # shablonlar: topilgan havolalar bo'yicha 2 qavatgacha, faqat GET, faqat skelet
+        info["shablon_havolalar"] = [_mask_path(u) for u in dict.fromkeys(links)]
+        queue, seen, n = list(dict.fromkeys(links)), set(), 0
+        while queue and n < MAX_TPL_PAGES:
+            u = queue.pop(0)
+            if u in seen or UNSAFE.search(u):
+                continue
+            seen.add(u)
+            h3 = ""
+            for hx in ({}, {"HX-Request": "true"}):     # htmx bo'lagi bo'lsa — sayt o'zi kabi so'raladi
+                async with s.get(root + u, headers=hx, allow_redirects=True) as r:
+                    if "/auth/" in str(r.url.path) or r.status >= 400:
+                        continue
+                    ctype = r.headers.get("Content-Type", "")
+                    h3 = await r.text(errors="ignore")
+                break
+            if not h3:
+                continue
+            n += 1
+            label = f"shablon_{n}"
+            if "json" in ctype:                          # ma'lumot — faqat kalitlar tuzilishi, qiymatlarsiz
+                try:
+                    shape = _shape(_json.loads(h3))
+                except ValueError:
+                    shape = None
+                out[label] = _json.dumps(shape, ensure_ascii=False, indent=1)
+                info[label] = {"url": _mask_path(u), "json": True}
+            else:
+                sk3, meta3 = skeleton(h3)
+                out[label] = sk3
+                info[label] = {"url": _mask_path(u), **meta3}
+                queue.extend(x for x in _tpl_links(h3) if x not in seen)
+                scripts.extend(m.group(1) for m in STATIC_JS.finditer(h3))
+            del h3
+        # dastur fayllari (CRM'ning o'z kodi — hamma uchun bir xil, lid ma'lumoti yo'q)
+        js: dict[str, bytes] = {}
+        for u in dict.fromkeys(scripts):
+            if len(js) >= MAX_JS or any(k in u for k in JS_SKIP):
+                continue
+            async with s.get(root + u) as r:
+                if r.status >= 400 or "/auth/" in str(r.url.path):
+                    continue
+                body = await r.read()
+            if len(body) <= MAX_FILE:
+                js[u.lstrip("/")] = body
+        info["dastur_fayllari"] = sorted(js)
     readme = "\n".join([
         "CRM sahifalari — SKELET (RD CONTROL bot, 🔍 CRM'ni o'rganish, 2-qadam)",
         f"Olingan: {time.strftime('%Y-%m-%d %H:%M')}",
@@ -468,11 +549,28 @@ async def pages(client, username: str, key: str, ask_pin, session_factory=None) 
         "Faqat teglar, tugmalar va qaysi manzilga so'rov ketishi qoldi.",
         "",
         "Sahifalar: " + ", ".join(out),
+        "Shablonlar: " + (", ".join(info["shablon_havolalar"]) or "havola topilmadi")
+        + " (shablon_N — o'sha sahifalar skeleti; faqat ko'rildi, hech narsa yaratilmadi/yuborilmadi)",
+        "dastur/ — kirgandan keyin yuklanadigan CRM dastur fayllari (/static/*.js): " + str(len(js)) + " ta",
     ])
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("README.txt", readme)
         z.writestr("summary.json", _json.dumps(info, ensure_ascii=False, indent=1))
         for label, sk in out.items():
-            z.writestr(f"{label}.html", sk)
+            z.writestr(f"{label}.json" if info.get(label, {}).get("json") else f"{label}.html", sk)
+        for path, body in js.items():
+            z.writestr("dastur/" + path, body)
     return buf.getvalue(), {"pages": list(out)}, new_key
+
+
+def _shape(v, depth: int = 0):
+    """JSON'ning faqat tuzilishi: kalitlar qoladi, har qiymat o'rnida turi (matn/son/…), ro'yxatdan bitta namuna."""
+    if depth > 6:
+        return "…"
+    if isinstance(v, dict):
+        return {(k if re.fullmatch(r"[A-Za-z_][A-Za-z_\-]{0,30}", str(k)) else "·"): _shape(x, depth + 1)
+                for k, x in list(v.items())[:40]}
+    if isinstance(v, list):
+        return [_shape(v[0], depth + 1)] if v else []
+    return {str: "matn", bool: "ha/yo'q", int: "son", float: "son"}.get(type(v), "bo'sh" if v is None else "…")
