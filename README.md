@@ -458,11 +458,13 @@ o'chadi, PIN saqlanmaydi; 3 urinish, 3 daqiqa). CRM bergan qurilma kaliti bazada
 safar PIN so'ralmaydi. Bosh sahifa, chatlar ro'yxati va bitta chat olinadi va **hamma yozuv olib tashlanadi**: matn (…),
 ism, xabar, raqam (0), ID ({id}), @username, telefon, tashqi havolalar, ichki skriptlar; asl sahifa saqlanmaydi. Zip'da —
 skelet sahifalar va `summary.json` (formalar, maydon nomlari, qaysi manzilga so'rov ketadi).
-📎 menyu va shablonlar: chatdagi 📎 menyu (Шаблоны, Быстрые кнопки, Чек без квитанции, Отправить позже, Заметка;
+📎 menyu va shablonlar: chatdagi 📎 menyu (Шаблоны, Быстрые кнопки, Отправить позже, Заметка;
 `#attachmenu` ichidagi hamma GET manzil), chatlar tepasidagi «Шаблоны», manzilida shu bo'limlar so'zi yoki yonida nomi
 yozilgan havolalar (yozuv bo'yicha topilganda ID'li — lid chati — olinmaydi) — 2 qavatgacha, eng ko'pi 12 sahifa —
 `menyu_N` (skelet; JSON bo'lsa faqat kalitlar tuzilishi). Faqat GET: hech narsa yaratilmaydi, o'chirilmaydi, yuborilmaydi;
 lidning rasm/video/hujjatlari (`/media/`, fayl kengaytmalari, html/json bo'lmagan javob) olinmaydi.
+**Cheklar bo'limiga kirilmaydi** (egasi): `/money/…`, «receipt/чек/квитанция» manzillari, 📎 «Чек без квитанции» tugmasi
+va shu bo'lim dastur fayllari olinmaydi.
 `dastur/` — kirgandan keyin yuklanadigan CRM dastur fayllari (`/static/`, `/chats/static/`, `/push/static/` … `*.js`,
 kutubxonalarsiz). Bitta chat — ro'yxatdagi ID'li lid chati (voronka/shablon bo'limlari emas); menyu ichidagi tablar va
 alohida yozuvlar (masalan bitta chek) olinmaydi.

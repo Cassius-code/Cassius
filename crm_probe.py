@@ -331,12 +331,13 @@ def skeleton(html: str) -> tuple[str, dict]:
 # Заметка; chatlar tepasidagi «shablon qo'shish» — «o'rgansin, ammo chat o'qimasin»). Havolalar: 📎 menyu (id/class'ida
 # «attachmenu») ichidagi hamma GET manzil, manzilida shu bo'limlar so'zi yoki yonida ularning nomi yozilgani.
 # Faqat GET (sahifani ko'rish); o'chirish/yuborish/chiqish va lidning fayllari (rasm, video, hujjat) — umuman olinmaydi.
-MENU_WORD = re.compile(r"templ|tpl|snippet|canned|preset|macro|remind|attach|quick|schedul|later|delay|note|receipt|cheque"
-                       r"|шаблон", re.I)
+MENU_WORD = re.compile(r"templ|tpl|snippet|canned|preset|macro|remind|attach|quick|schedul|later|delay|note|шаблон", re.I)
+# Cheklar (egasi, 2026-12-08: «cheklar bo'limiga kirmaydigan qilib qo'y») — manzili ham, 📎 menyudagi tugmasi ham ochilmaydi
+NO_MONEY = re.compile(r"/money|receipt|cheque|чек|квитанц|kvitan", re.I)
 URL_ATTR = re.compile(r"""\b(?:href|hx-get|data-[\w-]*(?:url|href|src|get))\s*=\s*["'](/[^"'#\s]+)["']""", re.I)
 MENU_NEAR = re.compile(r"""\b(?:href|hx-get|data-[\w-]*(?:url|href|src|get))\s*=\s*["'](/[^"'#\s]+)["'][^>]*>"""
                        r"""(?:[^<]{0,120}<(?!/?(?:a|button|li)\b)[^>]*>){0,4}[^<]{0,120}"""
-                       r"""(?:шаблон|быстрые\s+кнопки|квитанци|отправить\s+позже|заметк)""", re.I)
+                       r"""(?:шаблон|быстрые\s+кнопки|отправить\s+позже|заметк)""", re.I)
 UNSAFE = re.compile(r"delete|remove|/del\b|logout|signout|exit|send|archive|close|block|ban\b|/auth|/api/|download"
                     r"|/media/|/files?/|\.(?:jpe?g|png|gif|webp|heic|mp4|mov|webm|ogg|oga|mp3|m4a|pdf|zip)\b", re.I)
 # /static/, /chats/static/, /push/static/ … — CRM bo'limlarining dastur fayllari (chat va 📎 menyu /chats/static/ da)
@@ -347,26 +348,48 @@ MAX_JS = 45
 
 
 class _AttachMenu(HTMLParser):
-    """📎 menyu ichidagi GET manzillar (so'zidan qat'i nazar); data-attach tugmasining o'z manzillari."""
+    """📎 menyu ichidagi GET manzillar (so'zidan qat'i nazar); data-attach tugmasining o'z manzillari.
+    Tugma cheklarga tegishli bo'lsa (atributida yoki yozuvida «чек/квитанция/receipt») — uning manzillari olinmaydi."""
     WRITE = {"hx-post", "hx-put", "hx-patch", "hx-delete", "action", "formaction"}
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.stack: list[bool] = []
+        self.stack: list[dict] = []                    # {inside, own, urls, text, money}
         self.urls: list[str] = []
+
+    def _close(self, f: dict) -> None:
+        keep = [] if (f["own"] and (f["money"] or NO_MONEY.search(f["text"]))) else f["urls"]
+        if self.stack:
+            self.stack[-1]["urls"] += keep
+            self.stack[-1]["text"] += " " + f["text"]
+        else:
+            self.urls += keep
 
     def handle_starttag(self, tag, attrs):
         d = {k.lower(): (v or "") for k, v in attrs}
         menu = bool(re.search(r"attach[-_]?menu", d.get("id", "") + " " + d.get("class", ""), re.I))
-        inside = menu or bool(self.stack and self.stack[-1])
-        if inside or "data-attach" in d:
-            self.urls += [v for k, v in d.items() if k not in self.WRITE and v.startswith("/") and not v.startswith("//")]
-        if tag not in VOID:
-            self.stack.append(inside)
+        inside = menu or bool(self.stack and self.stack[-1]["inside"])
+        own = [v for k, v in d.items() if k not in self.WRITE and v.startswith("/") and not v.startswith("//")] \
+            if (inside or "data-attach" in d) else []
+        f = {"inside": inside, "own": bool(own), "urls": own, "text": "",
+             "money": bool(NO_MONEY.search(" ".join(v for k, v in d.items() if k not in ("id",))))}
+        if tag in VOID:
+            self._close(f)
+        else:
+            self.stack.append(f)
+
+    def handle_data(self, data):
+        if self.stack and self.stack[-1]["inside"]:
+            self.stack[-1]["text"] += data
 
     def handle_endtag(self, tag):
         if tag not in VOID and self.stack:
-            self.stack.pop()
+            self._close(self.stack.pop())
+
+    def close(self):
+        super().close()
+        while self.stack:
+            self._close(self.stack.pop())
 
 
 def _menu_links(html: str) -> list[str]:
@@ -381,7 +404,7 @@ def _menu_links(html: str) -> list[str]:
     except Exception:
         pass
     found += p.urls
-    return [u for u in dict.fromkeys(_h.unescape(u) for u in found) if not UNSAFE.search(u)]
+    return [u for u in dict.fromkeys(_h.unescape(u) for u in found) if not UNSAFE.search(u) and not NO_MONEY.search(u)]
 
 
 async def init_data(client, username: str) -> tuple[str, str]:
@@ -539,7 +562,7 @@ async def pages(client, username: str, key: str, ask_pin, session_factory=None) 
         while queue and n < MAX_MENU_PAGES:
             u = queue.pop(0)
             path = u.split("?", 1)[0]
-            if u in seen or path in seen or UNSAFE.search(u):
+            if u in seen or path in seen or UNSAFE.search(u) or NO_MONEY.search(u):
                 continue
             if u not in first and "{id}" in _mask_path(path):
                 continue                                # ichkaridagi alohida yozuv (masalan bitta chek) — kerak emas
@@ -575,7 +598,7 @@ async def pages(client, username: str, key: str, ask_pin, session_factory=None) 
         # dastur fayllari (CRM'ning o'z kodi — hamma uchun bir xil, lid ma'lumoti yo'q)
         js: dict[str, bytes] = {}
         for u in dict.fromkeys(scripts):
-            if len(js) >= MAX_JS or any(k in u for k in JS_SKIP):
+            if len(js) >= MAX_JS or any(k in u for k in JS_SKIP) or NO_MONEY.search(u):
                 continue
             async with s.get(root + u) as r:
                 if r.status >= 400 or "/auth/" in str(r.url.path):
