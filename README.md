@@ -458,9 +458,11 @@ o'chadi, PIN saqlanmaydi; 3 urinish, 3 daqiqa). CRM bergan qurilma kaliti bazada
 safar PIN so'ralmaydi. Bosh sahifa, chatlar ro'yxati va bitta chat olinadi va **hamma yozuv olib tashlanadi**: matn (…),
 ism, xabar, raqam (0), ID ({id}), @username, telefon, tashqi havolalar, ichki skriptlar; asl sahifa saqlanmaydi. Zip'da —
 skelet sahifalar va `summary.json` (formalar, maydon nomlari, qaysi manzilga so'rov ketadi).
-Shablonlar: chatlar tepasidagi va chatdagi 📎 menyudagi shablon havolalari (manzilida «templ/шаблон» yoki yonida
-«Шаблон» yozuvi; ID'li — lid chati — olinmaydi) bo'yicha 2 qavatgacha, eng ko'pi 6 sahifa — `shablon_N` (skelet; JSON
-bo'lsa faqat kalitlar tuzilishi). Faqat GET: shablon yaratilmaydi, o'chirilmaydi, hech narsa yuborilmaydi.
+📎 menyu va shablonlar: chatdagi 📎 menyu (Шаблоны, Быстрые кнопки, Чек без квитанции, Отправить позже, Заметка;
+`#attachmenu` ichidagi hamma GET manzil), chatlar tepasidagi «Шаблоны», manzilida shu bo'limlar so'zi yoki yonida nomi
+yozilgan havolalar (yozuv bo'yicha topilganda ID'li — lid chati — olinmaydi) — 2 qavatgacha, eng ko'pi 12 sahifa —
+`menyu_N` (skelet; JSON bo'lsa faqat kalitlar tuzilishi). Faqat GET: hech narsa yaratilmaydi, o'chirilmaydi, yuborilmaydi;
+lidning rasm/video/hujjatlari (`/media/`, fayl kengaytmalari, html/json bo'lmagan javob) olinmaydi.
 `dastur/` — kirgandan keyin yuklanadigan CRM dastur fayllari (`/static/*.js`, kutubxonalarsiz).
 
 ## Buyruqlar

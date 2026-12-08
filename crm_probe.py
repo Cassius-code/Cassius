@@ -327,25 +327,58 @@ def skeleton(html: str) -> tuple[str, dict]:
     return "\n".join(p.out), {"forms": p.forms, "calls": sorted(p.calls)}
 
 
-# Shablonlar (egasi, 2026-12-08: chatdagi 📎 skrepka → «shablon qo'shish», chatlar tepasidagi «shablon qo'shish» —
-# «o'rgansin, ammo chat o'qimasin»): shablonga olib boradigan havolalar — manzilida so'z bor yoki yonida «Шаблон» yozuvi.
-# Faqat GET (sahifani ko'rish); o'chirish/yuborish/chiqish kabi manzillarga umuman borilmaydi.
-TPL_WORD = re.compile(r"templ|snippet|canned|preset|attach|шаблон", re.I)
+# 📎 menyu (egasi, 2026-12-08: chatdagi skrepka → Шаблоны, Быстрые кнопки, Чек без квитанции, Отправить позже,
+# Заметка; chatlar tepasidagi «shablon qo'shish» — «o'rgansin, ammo chat o'qimasin»). Havolalar: 📎 menyu (id/class'ida
+# «attachmenu») ichidagi hamma GET manzil, manzilida shu bo'limlar so'zi yoki yonida ularning nomi yozilgani.
+# Faqat GET (sahifani ko'rish); o'chirish/yuborish/chiqish va lidning fayllari (rasm, video, hujjat) — umuman olinmaydi.
+MENU_WORD = re.compile(r"templ|snippet|canned|preset|attach|quick|schedul|later|delay|note|receipt|cheque|шаблон", re.I)
 URL_ATTR = re.compile(r"""\b(?:href|hx-get|data-[\w-]*(?:url|href|src|get))\s*=\s*["'](/[^"'#\s]+)["']""", re.I)
-TPL_NEAR = re.compile(r"""\b(?:href|hx-get|data-[\w-]*(?:url|href|src|get))\s*=\s*["'](/[^"'#\s]+)["'][^>]*>"""
-                      r"""(?:[^<]{0,120}<(?!/?(?:a|button|li)\b)[^>]*>){0,4}[^<]{0,120}шаблон""", re.I)
-UNSAFE = re.compile(r"delete|remove|/del\b|logout|signout|exit|send|archive|close|block|ban\b|/auth|/api/", re.I)
+MENU_NEAR = re.compile(r"""\b(?:href|hx-get|data-[\w-]*(?:url|href|src|get))\s*=\s*["'](/[^"'#\s]+)["'][^>]*>"""
+                       r"""(?:[^<]{0,120}<(?!/?(?:a|button|li)\b)[^>]*>){0,4}[^<]{0,120}"""
+                       r"""(?:шаблон|быстрые\s+кнопки|квитанци|отправить\s+позже|заметк)""", re.I)
+UNSAFE = re.compile(r"delete|remove|/del\b|logout|signout|exit|send|archive|close|block|ban\b|/auth|/api/|download"
+                    r"|/media/|/files?/|\.(?:jpe?g|png|gif|webp|heic|mp4|mov|webm|ogg|oga|mp3|m4a|pdf|zip)\b", re.I)
 STATIC_JS = re.compile(r"""<script\b[^>]*?\bsrc\s*=\s*["'](/static/[^"'?#]+\.m?js)(?:\?[^"']*)?["']""", re.I)
 JS_SKIP = ("htmx", "idiomorph", "telegram-web-app")       # tayyor kutubxonalar — CRM'ning o'z kodi emas
-MAX_TPL_PAGES = 6
+MAX_MENU_PAGES = 12
 MAX_JS = 20
 
 
-def _tpl_links(html: str) -> list[str]:
+class _AttachMenu(HTMLParser):
+    """📎 menyu ichidagi GET manzillar (so'zidan qat'i nazar); data-attach tugmasining o'z manzillari."""
+    WRITE = {"hx-post", "hx-put", "hx-patch", "hx-delete", "action", "formaction"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.stack: list[bool] = []
+        self.urls: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        d = {k.lower(): (v or "") for k, v in attrs}
+        menu = bool(re.search(r"attach[-_]?menu", d.get("id", "") + " " + d.get("class", ""), re.I))
+        inside = menu or bool(self.stack and self.stack[-1])
+        if inside or "data-attach" in d:
+            self.urls += [v for k, v in d.items() if k not in self.WRITE and v.startswith("/") and not v.startswith("//")]
+        if tag not in VOID:
+            self.stack.append(inside)
+
+    def handle_endtag(self, tag):
+        if tag not in VOID and self.stack:
+            self.stack.pop()
+
+
+def _menu_links(html: str) -> list[str]:
     import html as _h
-    found = [m.group(1) for m in URL_ATTR.finditer(html) if TPL_WORD.search(m.group(1))]
-    # «yonida Шаблон yozuvi» — ID'li manzil (lid chati) bo'lsa olinmaydi: lid xabarida shu so'z bo'lishi mumkin
-    found += [u for u in (m.group(1) for m in TPL_NEAR.finditer(html)) if "{id}" not in _mask_path(u)]
+    found = [m.group(1) for m in URL_ATTR.finditer(html) if MENU_WORD.search(m.group(1))]
+    # «yonida nomi yozilgan» — ID'li manzil (lid chati) bo'lsa olinmaydi: lid xabarida shu so'z bo'lishi mumkin
+    found += [u for u in (m.group(1) for m in MENU_NEAR.finditer(html)) if "{id}" not in _mask_path(u)]
+    p = _AttachMenu()
+    try:
+        p.feed(html)
+        p.close()
+    except Exception:
+        pass
+    found += p.urls
     return [u for u in dict.fromkeys(_h.unescape(u) for u in found) if not UNSAFE.search(u)]
 
 
@@ -466,11 +499,12 @@ async def pages(client, username: str, key: str, ask_pin, session_factory=None) 
         root = f"{urlsplit(base).scheme}://{urlsplit(base).netloc}"
         want = [("bosh_sahifa", root + "/"), ("chatlar", root + "/chats")]
         got_chat = False
-        links: list[str] = []                           # shablonga olib boradigan havolalar
+        chat_path = ""
+        links: list[str] = []                           # 📎 menyu / shablon bo'limlariga olib boradigan havolalar
         scripts: list[str] = []                         # /static/*.js — kirgandan keyin yuklanadigan dastur fayllari
 
         def harvest(h: str) -> None:
-            links.extend(_tpl_links(h))
+            links.extend(_menu_links(h))
             scripts.extend(m.group(1) for m in STATIC_JS.finditer(h))
 
         for label, u in want:
@@ -483,10 +517,11 @@ async def pages(client, username: str, key: str, ask_pin, session_factory=None) 
             info[label] = meta
             harvest(html)
             if label == "chatlar" and not got_chat:
-                m = re.search(r'href=["\'](/chats/[A-Za-z0-9_\-]+)["\']', html)
-                if m:
+                chat_path = next((x for x in re.findall(r'href=["\'](/chats/[A-Za-z0-9_\-]+)["\']', html)
+                                  if not MENU_WORD.search(x)), "")     # /chats/templates kabi bo'lim — chat emas
+                if chat_path:
                     got_chat = True
-                    async with s.get(root + m.group(1)) as r2:
+                    async with s.get(root + chat_path) as r2:
                         h2 = await r2.text(errors="ignore")
                     sk2, meta2 = skeleton(h2)
                     out["bitta_chat"] = sk2
@@ -494,10 +529,10 @@ async def pages(client, username: str, key: str, ask_pin, session_factory=None) 
                     harvest(h2)
                     del h2
             del html                                    # asl sahifa saqlanmaydi
-        # shablonlar: topilgan havolalar bo'yicha 2 qavatgacha, faqat GET, faqat skelet
-        info["shablon_havolalar"] = [_mask_path(u) for u in dict.fromkeys(links)]
-        queue, seen, n = list(dict.fromkeys(links)), set(), 0
-        while queue and n < MAX_TPL_PAGES:
+        # 📎 menyu bo'limlari: topilgan havolalar bo'yicha 2 qavatgacha, faqat GET, faqat skelet
+        info["menyu_havolalar"] = [_mask_path(u) for u in dict.fromkeys(links)]
+        queue, seen, n = list(dict.fromkeys(links)), {"/", "/chats", chat_path}, 0
+        while queue and n < MAX_MENU_PAGES:
             u = queue.pop(0)
             if u in seen or UNSAFE.search(u):
                 continue
@@ -508,12 +543,14 @@ async def pages(client, username: str, key: str, ask_pin, session_factory=None) 
                     if "/auth/" in str(r.url.path) or r.status >= 400:
                         continue
                     ctype = r.headers.get("Content-Type", "")
+                    if not re.search(r"html|json", ctype):  # rasm/video/hujjat — o'qilmaydi
+                        break
                     h3 = await r.text(errors="ignore")
                 break
             if not h3:
                 continue
             n += 1
-            label = f"shablon_{n}"
+            label = f"menyu_{n}"
             if "json" in ctype:                          # ma'lumot — faqat kalitlar tuzilishi, qiymatlarsiz
                 try:
                     shape = _shape(_json.loads(h3))
@@ -525,7 +562,7 @@ async def pages(client, username: str, key: str, ask_pin, session_factory=None) 
                 sk3, meta3 = skeleton(h3)
                 out[label] = sk3
                 info[label] = {"url": _mask_path(u), **meta3}
-                queue.extend(x for x in _tpl_links(h3) if x not in seen)
+                queue.extend(x for x in _menu_links(h3) if x not in seen)
                 scripts.extend(m.group(1) for m in STATIC_JS.finditer(h3))
             del h3
         # dastur fayllari (CRM'ning o'z kodi — hamma uchun bir xil, lid ma'lumoti yo'q)
@@ -549,8 +586,8 @@ async def pages(client, username: str, key: str, ask_pin, session_factory=None) 
         "Faqat teglar, tugmalar va qaysi manzilga so'rov ketishi qoldi.",
         "",
         "Sahifalar: " + ", ".join(out),
-        "Shablonlar: " + (", ".join(info["shablon_havolalar"]) or "havola topilmadi")
-        + " (shablon_N — o'sha sahifalar skeleti; faqat ko'rildi, hech narsa yaratilmadi/yuborilmadi)",
+        "📎 menyu va shablon bo'limlari: " + (", ".join(info["menyu_havolalar"]) or "havola topilmadi")
+        + " (menyu_N — o'sha sahifalar skeleti; faqat ko'rildi, hech narsa yaratilmadi/yuborilmadi)",
         "dastur/ — kirgandan keyin yuklanadigan CRM dastur fayllari (/static/*.js): " + str(len(js)) + " ta",
     ])
     buf = io.BytesIO()
