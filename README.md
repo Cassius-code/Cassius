@@ -485,7 +485,14 @@ turishim uchun kerak sherigim ikkalamizga»). 📣 Push → «🌐 CRM Push».
    ostidagi yozuv — shablon matni (rus, CRM o'zi o'zbekchaga tarjima qiladi). CRM кружок'ni qabul qilmasa — video bo'lib
    qo'shiladi. Har Push — raqam (№); oxirgi qo'shilgani hozirgi Push bo'ladi (📚 Push'lar — tanlash, ro'yxatdan olib
    tashlash; CRM'dagi shablon o'chmaydi).
-4. **🌅 / ☀️ / 🌙** — tasdiqlab, yuborish. Kimga — botdagi Push qoidalari bilan: har akkaunt o'z chatlariga (CRM «Все»
+4. **📎 Shablon qo'shish** — oddiy shablon (Push emas; CRM'da «Мои» — faqat qo'shilgan akkaunt ko'radi). Kimga —
+   yoqilgan akkauntlar belgilanadi (masalan faqat o'zimga yoki ikkalamizga). Papka — CRM'dagi papkalardan tanlanadi
+   yoki «✏️ Yangi papka» nomi yoziladi (40 belgigacha; CRM'da yo'q bo'lsa bot ochadi; «PUSH» — mumkin emas). Keyin video,
+   ovoz, кружок, rasm, fayl yoki matn yuboriladi yoki pereslat qilinadi, nomi yoziladi — shu nom bilan qo'shiladi va bot
+   keyingisini kutadi. Sherik ham botdan o'zi foydalanishi mumkin: uning akkaunti ⚙️ → 📲 Push akkauntlar orqali ulangan
+   va «📲 Akkauntlar»da yoqilgan bo'lsin, o'zi botda kamida «to'liq» admin bo'lsin. PIN kerak bo'lsa — avval
+   «🔐 Kirishni tekshirish».
+5. **🌅 / ☀️ / 🌙** — tasdiqlab, yuborish. Kimga — botdagi Push qoidalari bilan: har akkaunt o'z chatlariga (CRM «Все»
    ro'yxati); «Ждут ответа» va o'qilmagan xabarli chatlarga — yo'q; hozir gaplashayotganlarga (⚙️ jim turish daqiqasi
    ichida) — yo'q; 🌅 — faqat bugun gaplashmaganlar; bitta raqamli Push bitta chatga hech qachon ikki marta ketmaydi,
    Push'lar orasida kamida 3 soat; davr, baza sanasi, tezlik va ⏱ bo'lib yuborish — ⚙️ Push sozlamalaridan. Tartib —

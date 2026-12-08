@@ -1,6 +1,6 @@
 """🌐 CRM Push paneli (egasi, 2026-12-08): Push — CRM orqali, xabar — CRM'dagi alohida «PUSH» papkasidagi shablon
 (video, ovoz, кружок, rasm, fayl yoki matn — egasi botga yuboradi, bot CRM'ga qo'shadi). Kimga — botdagi Push
-qoidalari (🌅 / ☀️ / 🌙). Lidlarning xabarlari o'qilmaydi."""
+qoidalari (🌅 / ☀️ / 🌙). 📎 — oddiy shablon tanlangan papkaga («Мои»). Lidlarning xabarlari o'qilmaydi."""
 from __future__ import annotations
 
 import asyncio
@@ -13,7 +13,7 @@ from datetime import datetime
 
 from . import people as P
 from . import ui
-from .crm import PUSH_FOLDER, CrmError
+from .crm import NO_PIN, PUSH_FOLDER, CrmError
 from .ui import Req, card, h, kb, nav, on_input, screen, title
 
 log = logging.getLogger("panel_crm")
@@ -133,7 +133,7 @@ async def home(ctx, r: Req):
                      (r.L("🌙 Kechki", "🌙 Вечерний"), "xs:evening")])
     rows += ui.grid([(r.L("➕ Yangi Push", "➕ Новый Пуш"), "xn"), (r.L("📚 Push'lar", "📚 Пуши"), "xl"),
                      (r.L("📲 Akkauntlar", "📲 Аккаунты"), "xa"), (r.L("🤖 CRM boti", "🤖 Бот CRM"), "xb"),
-                     (r.L("🧾 Natija", "🧾 Результат"), "xh")])
+                     (r.L("🧾 Natija", "🧾 Результат"), "xh"), (r.L("📎 Shablon qo'shish", "📎 Добавить шаблон"), "xt")])
     rows.append(nav(r, "u"))
     return ui.join(title("🌐", "CRM PUSH"), "", card(lines)), kb(*rows)
 
@@ -286,8 +286,8 @@ def _media_of(m):
     return None
 
 
-@on_input("xnew", "full")
-async def new_got(ctx, r: Req):
+async def _take(ctx, r: Req) -> dict | str:
+    """Yuborilgan (yoki pereslat qilingan) media/matn -> {kind, text, data, mime, name} yoki xato matni."""
     m = r.message
     found = _media_of(m) if m is not None else None
     if found is None:
@@ -296,20 +296,39 @@ async def new_got(ctx, r: Req):
             return r.L("⚠️ Media yoki matn yuboring", "⚠️ Пришлите медиа или текст")
         if len(text) > 4000:
             return r.L("⚠️ 4000 belgidan oshmasin", "⚠️ Не больше 4000 символов")
-        PENDING[r.uid] = {"kind": "text", "text": text, "data": b"", "mime": "", "name": ""}
-    else:
-        kind, file_id, size, mime, name = found
-        if size and size > MAX_MEDIA:
-            return r.L("⚠️ 20 MB dan katta — kichikroq yuboring", "⚠️ Больше 20 МБ — пришлите поменьше")
+        return {"kind": "text", "text": text, "data": b"", "mime": "", "name": ""}
+    kind, file_id, size, mime, name = found
+    if size and size > MAX_MEDIA:
+        return r.L("⚠️ 20 MB dan katta — kichikroq yuboring", "⚠️ Больше 20 МБ — пришлите поменьше")
+    try:
+        buf = io.BytesIO()
+        await ctx.bot.download(file_id, destination=buf)
+    except Exception as exc:
+        return r.L(f"⚠️ Yuklab bo'lmadi ({type(exc).__name__})", f"⚠️ Не удалось скачать ({type(exc).__name__})")
+    return {"kind": kind, "text": (m.caption or "").strip()[:4000], "data": buf.getvalue(), "mime": mime, "name": name}
+
+
+async def _put(s, folder: str, name: str, p: dict) -> tuple[str, str]:
+    """Faylni CRM'ga yuklab, papkaga shablon qo'shadi -> (shablon ID, CRM'dagi turi)."""
+    f, kind = None, p["kind"]
+    if kind != "text":
         try:
-            buf = io.BytesIO()
-            await ctx.bot.download(file_id, destination=buf)
-        except Exception as exc:
-            return r.L(f"⚠️ Yuklab bo'lmadi ({type(exc).__name__})", f"⚠️ Не удалось скачать ({type(exc).__name__})")
-        PENDING[r.uid] = {"kind": kind, "text": (m.caption or "").strip()[:4000], "data": buf.getvalue(),
-                          "mime": mime, "name": name}
+            f = await s.upload(kind, p["data"], p["mime"])
+        except CrmError:
+            if kind != "round":
+                raise
+            kind = "video"                                  # CRM кружок'ni qabul qilmasa — oddiy video
+            f = await s.upload(kind, p["data"], p["mime"])
+    return await s.add_template(folder, name, kind, f, p["name"], p["text"]), kind
+
+
+@on_input("xnew", "full")
+async def new_got(ctx, r: Req):
+    p = await _take(ctx, r)
+    if isinstance(p, str):
+        return p
+    PENDING[r.uid] = p
     ui.ask(r, "xtitle", "xc")
-    p = PENDING[r.uid]
     return ui.join(title("➕", r.L("YANGI PUSH", "НОВЫЙ ПУШ")), "", card([
         r.L(f"Qabul qilindi: {_kind(r, p['kind'])}.", f"Принято: {_kind(r, p['kind'])}."),
         r.L("CRM'dagi nomini yozing (80 belgigacha) yoki <code>-</code> — bot o'zi nom beradi.",
@@ -340,17 +359,9 @@ async def new_title(ctx, r: Req):
             try:
                 s = ctx.crm.session(acc, pin_asker(ctx, chat, uid, lang, who))
                 folder = await s.ensure_folder(PUSH_FOLDER)
-                f, kind = None, p["kind"]
-                if kind != "text":
-                    try:
-                        f = await s.upload(kind, p["data"], p["mime"])
-                    except CrmError:
-                        if kind != "round":
-                            raise
-                        kind = "video"                          # CRM кружок'ni qabul qilmasa — oddiy video
-                        f = await s.upload(kind, p["data"], p["mime"])
-                        ctx.db.run("UPDATE crm_pushes SET kind=? WHERE id=?", (kind, pid))
-                tid = await s.add_template(folder, name, kind, f, p["name"], p["text"])
+                tid, kind = await _put(s, folder, name, p)
+                if kind != p["kind"]:
+                    ctx.db.run("UPDATE crm_pushes SET kind=? WHERE id=?", (kind, pid))
                 cp.set_tpl(pid, acc, tid)
                 done.append(who)
             except CrmError as exc:
@@ -486,3 +497,158 @@ async def history(ctx, r: Req):
     rows = ctx.db.all("SELECT * FROM crm_runs ORDER BY id DESC LIMIT 10")
     lines = [_run_line(ctx, r, x) for x in rows] or [r.L("Hali CRM Push bo'lmagan.", "CRM Пуша ещё не было.")]
     return ui.join(title("🧾", r.L("CRM PUSH NATIJASI", "РЕЗУЛЬТАТ CRM ПУША")), "", card(lines)), kb(nav(r, "xc"))
+
+
+# ───────────────────────── 📎 oddiy shablon (egasi, 2026-12-08): papka tanlanadi yoki yangi nom yoziladi (bot ochadi);
+# video, ovoz, кружок … yuboriladi yoki pereslat qilinadi, nomi yoziladi — shu nom bilan qo'shiladi, keyingisi kutiladi.
+# «Мои» — faqat o'sha akkaunt ko'radi. Kimga: menga, sherigimga yoki ikkalamizga (yoqilgan akkauntlar, belgilab).
+TOFF: dict[int, set] = {}                         # kim → qaysi akkauntlarga qo'shilmaydi (qolgan yoqilganlarga — ha)
+TFOLD: dict[int, list] = {}                       # kim → ekrandagi papkalar (tugmada — tartib raqami)
+_TLOCK = asyncio.Lock()                           # shablonlar navbat bilan (yangi papka ikki marta ochilmasin)
+FOLDER_MAX = 40                                   # CRM'da papka nomi shuncha belgigacha
+
+
+def _tsel(ctx, uid: int) -> list[int]:
+    off = TOFF.get(uid, set())
+    return [a for a in ctx.crm_pusher.accounts() if a not in off]
+
+
+def _tready(ctx, r: Req) -> str | None:
+    if not ctx.db.get("crm_bot"):
+        return r.L("⚠️ Avval «🤖 CRM boti»ni yozing", "⚠️ Сначала укажите «🤖 Бот CRM»")
+    if not ctx.crm_pusher.accounts():
+        return r.L("⚠️ Avval «📲 Akkauntlar»da akkaunt yoqing", "⚠️ Сначала включите аккаунт в «📲 Аккаунты»")
+    return None
+
+
+def _who(ctx, r: Req) -> str:
+    return ", ".join(h(_acc_name(ctx, r, a)) for a in _tsel(ctx, r.uid))
+
+
+def _ask_media(ctx, r: Req, folder: str, label: str, note: str = ""):
+    ui.ask(r, "xtpl", "xt", folder=folder, label=label)
+    return ui.join(title("📎", r.L("SHABLON QO'SHISH", "ДОБАВИТЬ ШАБЛОН")), "", card(
+        ([note, ""] if note else []) + [
+            f"📁 <b>{h(label)}</b> · 👤 {_who(ctx, r)}",
+            r.L("Yuboring yoki pereslat qiling: 🎤 ovozli, ⭕ кружок, 🎬 video, 🖼 rasm, fayl (20 MB gacha) yoki matn. "
+                "Keyin nomini so'rayman — shablon shu nom bilan qo'shiladi.",
+                "Пришлите или перешлите: 🎤 голосовое, ⭕ кружок, 🎬 видео, 🖼 фото, файл (до 20 МБ) или текст. "
+                "Потом спрошу название — шаблон добавится с этим названием.")])), kb(
+        [(r.L("📁 Boshqa papka", "📁 Другая папка"), "xt"), (r.L("✅ Tayyor", "✅ Готово"), "xc")])
+
+
+@screen("xt", "full")
+async def tpl_home(ctx, r: Req):
+    err = _tready(ctx, r)
+    if err:
+        return err
+    a = r.args
+    if len(a) >= 2 and a[0] == "a":
+        acc = int(a[1])
+        TOFF[r.uid] = TOFF.get(r.uid, set()) ^ {acc}
+        ui.view(r, "xt")
+    elif a and a[0] in ("f", "n"):
+        if not _tsel(ctx, r.uid):
+            return r.L("⚠️ Kamida bitta akkauntni belgilang", "⚠️ Отметьте хотя бы один аккаунт")
+        if a[0] == "n":
+            ui.ask(r, "xfold", "xt")
+            return ui.join(title("📎", r.L("YANGI PAPKA", "НОВАЯ ПАПКА")), "", card([
+                r.L(f"Papka nomini yozing ({FOLDER_MAX} belgigacha). CRM'da bo'lmasa — bot ochadi.",
+                    f"Напишите название папки (до {FOLDER_MAX} символов). Если в CRM её нет — бот создаст.")])), \
+                ui.cancel_kb(r, "xt")
+        names = TFOLD.get(r.uid) or []
+        i = int(a[1]) if len(a) >= 2 and a[1].isdigit() else -1
+        if not 0 <= i < len(names):
+            return r.L("⚠️ Ro'yxat eskirgan — qaytadan oching", "⚠️ Список устарел — откройте заново")
+        return _ask_media(ctx, r, *names[i])
+    sel = _tsel(ctx, r.uid)
+    lines = [r.L("Oddiy shablon (Push emas) — CRM'da «Мои»: faqat qo'shilgan akkaunt ko'radi. Kimga qo'shilsin — "
+                 "belgilang, keyin papkani tanlang yoki yangisini yozing.",
+                 "Обычный шаблон (не Пуш) — в CRM «Мои»: видит только аккаунт, куда добавлен. Отметьте, кому "
+                 "добавить, потом выберите папку или напишите новую.")]
+    rows = []
+    for acc, name, _o in _accounts(ctx, r):
+        if acc in ctx.crm_pusher.accounts():
+            rows.append([(("✅ " if acc in sel else "⚪ ") + name[:30], f"xt:a:{acc}")])
+    folders: list[tuple[str, str]] = []
+    tok = NO_PIN.set(True)                               # ekran PIN kutib qolmasin — kerak bo'lsa 📲 → 🔐 da
+    try:
+        for acc in sel:
+            try:
+                for f in await ctx.crm.session(acc).folders():
+                    key = f.get("name") or ""
+                    if f.get("team") or key.upper() == PUSH_FOLDER or key in (k for k, _l in folders):
+                        continue
+                    folders.append((key, f.get("label") or key or "Шаблоны"))
+            except CrmError as exc:
+                lines.append(f"⚠️ {h(_acc_name(ctx, r, acc))}: {h(exc)} — "
+                             + r.L("«📲 Akkauntlar» → «🔐 Kirishni tekshirish»", "«📲 Аккаунты» → «🔐 Проверить вход»"))
+    finally:
+        NO_PIN.reset(tok)
+    if not any(k == "" for k, _l in folders):
+        folders.insert(0, ("", "Шаблоны"))
+    TFOLD[r.uid] = folders
+    rows += ui.grid([("📁 " + label[:28], f"xt:f:{i}") for i, (_k, label) in enumerate(folders)])
+    rows.append([(r.L("✏️ Yangi papka", "✏️ Новая папка"), "xt:n")])
+    rows.append(nav(r, "xc"))
+    return ui.join(title("📎", r.L("SHABLON QO'SHISH", "ДОБАВИТЬ ШАБЛОН")), "", card(lines)), kb(*rows)
+
+
+@on_input("xfold", "full")
+async def tpl_folder(ctx, r: Req):
+    name = re.sub(r"\s+", " ", (r.text or "")).strip()
+    if not name or len(name) > FOLDER_MAX:
+        return r.L(f"⚠️ Nom 1–{FOLDER_MAX} belgi bo'lsin", f"⚠️ Название — 1–{FOLDER_MAX} символов")
+    if name.upper() == PUSH_FOLDER:
+        return r.L("⚠️ «PUSH» — Push papkasi, boshqa nom yozing", "⚠️ «PUSH» — папка Пуша, напишите другое")
+    return _ask_media(ctx, r, name, name)
+
+
+@on_input("xtpl", "full")
+async def tpl_got(ctx, r: Req, folder: str = "", label: str = ""):
+    p = await _take(ctx, r)
+    if isinstance(p, str):
+        return p
+    PENDING[r.uid] = p
+    ui.ask(r, "xtname", "xt", folder=folder, label=label)
+    return ui.join(title("📎", r.L("SHABLON QO'SHISH", "ДОБАВИТЬ ШАБЛОН")), "", card([
+        f"📁 <b>{h(label)}</b> · {_kind(r, p['kind'])}",
+        r.L("Shablon nomini yozing (80 belgigacha).", "Напишите название шаблона (до 80 символов).")])), \
+        ui.cancel_kb(r, "xt")
+
+
+@on_input("xtname", "full")
+async def tpl_name(ctx, r: Req, folder: str = "", label: str = ""):
+    name = re.sub(r"\s+", " ", (r.text or "")).strip()[:80]
+    if not name:
+        return r.L("⚠️ Shablon nomini yozing", "⚠️ Напишите название шаблона")
+    p = PENDING.pop(r.uid, None)
+    if p is None:
+        return _ask_media(ctx, r, folder, label)
+    accs = _tsel(ctx, r.uid)
+    chat, lang, uid = r.chat_id, r.lang, r.uid
+    L = (lambda uz, ru: ru if lang == "ru" else uz)
+
+    async def job():
+        done, bad = [], []
+        async with _TLOCK:
+            for acc in accs:
+                who = _acc_name(ctx, r, acc)
+                try:
+                    s = ctx.crm.session(acc, pin_asker(ctx, chat, uid, lang, who))
+                    await _put(s, await s.ensure_folder(folder), name, p)
+                    done.append(who)
+                except CrmError as exc:
+                    bad.append(f"{who}: {exc}")
+                except Exception as exc:
+                    log.exception("CRM oddiy shablon")
+                    bad.append(f"{who}: {type(exc).__name__}")
+        text = (L(f"✅ «{name}» → 📁 {label}: ", f"✅ «{name}» → 📁 {label}: ") + ", ".join(done) if done else
+                L(f"⚠️ «{name}» CRM'ga qo'shilmadi.", f"⚠️ «{name}» не добавлен в CRM."))
+        if bad:
+            text += "\n" + "\n".join("⚠️ " + b for b in bad)
+        await ctx.bot.send_message(chat, text)
+    ui.bg(job())
+    return _ask_media(ctx, r, folder, label, r.L(f"⏳ «{h(name)}» qo'shilmoqda — tayyor bo'lsa xabar keladi. Keyingisini "
+                                                 "yuboring.", f"⏳ «{h(name)}» добавляется — придёт сообщение. "
+                                                 "Присылайте следующий."))

@@ -11,6 +11,7 @@ kerak; Push shablonlari oddiy shablonlarga aralashmasin — alohida». Shuning u
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import logging
 import uuid
@@ -24,6 +25,9 @@ log = logging.getLogger("crm")
 PUSH_FOLDER = "PUSH"                       # Push shablonlari papkasi (oddiy shablonlardan alohida)
 KINDS = ("voice", "round", "video", "photo", "file", "text")
 TIMEOUT = 120                              # fayl yuklash uzoq bo'lishi mumkin
+
+
+NO_PIN: contextvars.ContextVar = contextvars.ContextVar("crm_no_pin", default=False)   # panel ekrani: PIN so'ralmasin
 
 
 class CrmError(Exception):
@@ -155,7 +159,7 @@ class CrmSession:
             await self._fresh_csrf()
 
     async def _pin(self, note: str):
-        if self.ask_pin is None:
+        if self.ask_pin is None or NO_PIN.get():
             return None                                     # PIN so'raydigan odam yo'q — sign_in «PIN kiritilmadi»
         return await self.ask_pin(note)
 
@@ -213,6 +217,8 @@ class CrmSession:
         return list(j.get("items") or []) if isinstance(j, dict) else []
 
     async def ensure_folder(self, name: str = PUSH_FOLDER) -> str:
+        if not name:
+            return ""                                       # «Шаблоны» — asosiy (papkasiz)
         for f in await self.folders():
             if f.get("name") == name and not f.get("team"):
                 return name
@@ -303,7 +309,8 @@ class CrmHub:
             s = CrmSession(client, bot, self.db.get(key_name), self.session_factory,
                            on_key=lambda k, n=key_name: self.db.set(n, k))
             self._s[acc_id] = s
-        s.ask_pin = ask_pin
+        if ask_pin is not None:                             # ishlab turgan Push'ning PIN so'rovchisi o'chmasin
+            s.ask_pin = ask_pin
         return s
 
     async def close(self) -> None:
