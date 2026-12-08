@@ -17,9 +17,17 @@ import logging
 import re
 import time
 import zipfile
+from http.cookies import Morsel
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 log = logging.getLogger("crm_probe")
+
+# CRM Mini App'da kirish cookie'sini «SameSite=None; Partitioned» bilan qo'yadi (static/shell.js). Python 3.13 gacha
+# «Partitioned» ni tanimaydi va cookie'ni BUTUNLAY tashlab yuboradi — bot kirish seansini yo'qotib, PIN'ga 401 olardi
+# (egasi, 2026-12-08). Python 3.14 dagi kabi shu belgini tanitamiz; boshqa cookie'larga ta'siri yo'q.
+if "partitioned" not in Morsel._reserved:
+    Morsel._reserved["partitioned"] = "Partitioned"
+    Morsel._flags.add("partitioned")
 
 MAX_FILES = 400
 MAX_FETCH = 900
