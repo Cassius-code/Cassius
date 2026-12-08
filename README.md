@@ -441,6 +441,17 @@ Eng yaxshi vaqt — kechasi, ish vaqtidan tashqari.
   ishlaydi.
 - Akkaunt o'g'irlangan bo'lsa: Railway → `ADMIN_IDS` dan eski ID ni olib tashlang (ma'lumot o'chmaydi).
 
+## 🔍 CRM'ni o'rganish (vaqtincha)
+
+Yangi CRM (Telegram mini app) uchun avtomatik Push qilishdan oldin uning tuzilishini bilish kerak (egasi,
+2026-12-08). ⚙️ Sozlamalar → «🔍 CRM'ni o'rganish» → CRM'ga ruxsat berilgan xodim akkaunti (avval ⚙️ → 📲 Push
+akkauntlar orqali ulanadi) → CRM botining username'i. Bot mini app manzilini oladi va saytning **faqat hammaga ochiq
+dastur fayllarini** (.html .js .css .map) bitta zip qilib egaga yuboradi.
+
+- Saytga hech qanday ruxsat yuborilmaydi (Telegram initData, cookie, parol yo'q), API ga murojaat qilinmaydi —
+  **lidlar va yozishmalar olinmaydi**.
+- Bot chatidagi xabarlar matni o'qilmaydi, faqat mini app tugmasining manzili olinadi; username bazaga yozilmaydi.
+
 ## Buyruqlar
 
 - Shaxsiy chat: `/menu` — panel, `/hisobot` — bugungi hisobot, `/id` — Telegram ID (faqat adminlarga; xodim /start

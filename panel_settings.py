@@ -93,6 +93,7 @@ async def settings(ctx, r: Req):
         btn.append((r.L("🧹 Tozalash", "🧹 Очистка"), "sz"))
         btn.append((r.L("🧩 Qo'shimcha funksiyalar", "🧩 Доп. функции"), "ans"))
         btn.append((r.L("✍️ «Проёб»ga kim yozadi", "✍️ Кто пишет в «Проёб»"), "sgw"))
+        btn.append((r.L("🔍 CRM'ni o'rganish", "🔍 Изучить CRM"), "scp"))     # vaqtincha (egasi, 2026-12-08)
     rows = grid(btn)
     rows.append([((r.L("💸 Jarimalarni o'chirish", "💸 Выключить штрафы") if db.flag("fines_enabled") else
                    r.L("💸 Jarimalarni yoqish", "💸 Включить штрафы")), "sfn")])
@@ -179,6 +180,94 @@ async def bot_toggle(ctx, r: Req):
         from .panel_control import control_resumed
         control_resumed(ctx)
     return await settings(ctx, r)
+
+
+# ───────────────────────── 🔍 CRM'ni o'rganish (vaqtincha; egasi, 2026-12-08)
+def _probe_accounts(ctx, r: Req) -> list[tuple[int, str]]:
+    """Hozir ulangan akkauntlar: asosiy va Push akkauntlar (CRM'ga ruxsat berilgan xodim akkaunti shular orasida)."""
+    from .accounts import MAIN
+    out = []
+    ub = ctx.userbot
+    if ub is not None and getattr(ub, "state", "") == "online" and getattr(ub, "client", None) is not None:
+        out.append((MAIN, r.L("🔑 Asosiy akkaunt", "🔑 Основной аккаунт")
+                    + (f" · {ub.me_label}" if getattr(ub, "me_label", "") else "")))
+    for a in ctx.db.all("SELECT * FROM accounts WHERE paused=0 ORDER BY id"):
+        acc = ctx.pool.sender(a["id"]) if ctx.pool is not None else None
+        if acc is not None and getattr(acc, "state", "") == "online" and getattr(acc, "client", None) is not None:
+            out.append((a["id"], f"📲 {a['name']} {a['label']}".strip()))
+    return out
+
+
+@screen("scp", "owner")
+async def crm_probe_screen(ctx, r: Req):
+    """🔍 CRM'ni o'rganish: qaysi akkaunt orqali → CRM botining username'i → sizga zip (faqat dastur fayllari)."""
+    accs = _probe_accounts(ctx, r)
+    if r.args:
+        acc = int(r.args[0])
+        if acc not in {a for a, _ in accs}:
+            return r.L("⚠️ Bu akkaunt hozir ulanmagan", "⚠️ Этот аккаунт сейчас не подключён")
+        ui.ask(r, "crm_user", "scp", acc=acc)
+        return ui.join(title("🔍", r.L("CRM'NI O'RGANISH", "ИЗУЧИТЬ CRM")), "", card([
+            r.L("CRM ochiladigan botning username'ini yozing, masalan <code>@kompaniya_crm_bot</code>. "
+                "U faqat shu ish uchun ishlatiladi va hech qayerga yozilmaydi.",
+                "Напишите username бота, в котором открывается CRM, например <code>@company_crm_bot</code>. "
+                "Он нужен только для этого и нигде не сохраняется.")])), ui.cancel_kb(r, "scp")
+    lines = [r.L("Bot CRM'ning <b>faqat dastur fayllarini</b> oladi (tugmalar, oynalar, xabar qanday yuborilishi) va "
+                 "sizga bitta fayl qilib yuboradi.",
+                 "Бот возьмёт <b>только программные файлы</b> CRM (кнопки, экраны, как отправляется сообщение) и "
+                 "пришлёт вам одним файлом."),
+             r.L("🔒 Lidlar, yozishmalar va parollar olinmaydi: saytga hech qanday ruxsat yuborilmaydi, bunday "
+                 "so'rovga CRM shaxsiy ma'lumot bermaydi.",
+                 "🔒 Лиды, переписка и пароли не берутся: сайту не отправляется никакой доступ — без него CRM "
+                 "личные данные не отдаёт."),
+             r.L("Qaysi akkaunt orqali? CRM'ga ruxsat berilgan xodim akkauntini tanlang (yo'q bo'lsa — avval "
+                 "⚙️ → 📲 Push akkauntlar orqali ulang).",
+                 "Через какой аккаунт? Выберите аккаунт сотрудника с доступом к CRM (если его нет — сначала "
+                 "подключите в ⚙️ → 📲 Пуш-аккаунты).")]
+    rows = [[(name[:40], f"scp:{a}")] for a, name in accs]
+    if not accs:
+        lines.append(r.L("⚠️ Hozir ulangan akkaunt yo'q.", "⚠️ Сейчас нет подключённых аккаунтов."))
+    rows.append(nav(r, "s"))
+    return ui.join(title("🔍", r.L("CRM'NI O'RGANISH", "ИЗУЧИТЬ CRM")), "", card(lines)), kb(*rows)
+
+
+@on_input("crm_user", "owner")
+async def crm_probe_run(ctx, r: Req, acc: int):
+    from .accounts import MAIN
+    u = P.norm_username((r.text or "").strip())
+    if not u or not P.valid_username(u):
+        return r.L("⚠️ Username noto'g'ri — masalan @kompaniya_crm_bot", "⚠️ Неверный username — например @company_crm_bot")
+    src = ctx.userbot if acc == MAIN else (ctx.pool.sender(acc) if ctx.pool is not None else None)
+    client = getattr(src, "client", None) if src is not None and getattr(src, "state", "") == "online" else None
+    if client is None:
+        return r.L("⚠️ Akkaunt ulanmagan", "⚠️ Аккаунт не подключён")
+    ui.WAIT.pop(r.uid, None)
+    chat, lang = r.chat_id, r.lang
+
+    async def job():
+        from . import crm_probe
+        L = (lambda uz, ru: ru if lang == "ru" else uz)
+        try:
+            data, st = await crm_probe.probe(client, u)
+        except crm_probe.ProbeError as exc:
+            await ctx.bot.send_message(chat, L(f"⚠️ CRM o'rganilmadi: {exc}", f"⚠️ CRM не изучен: {exc}"))
+            return
+        except Exception as exc:
+            log.exception("CRM'ni o'rganish")
+            await ctx.bot.send_message(chat, L(f"⚠️ CRM o'rganilmadi ({type(exc).__name__})",
+                                               f"⚠️ CRM не изучен ({type(exc).__name__})"))
+            return
+        name = f"crm_{st['host'].replace(':', '_')}_{time.strftime('%Y%m%d_%H%M')}.zip"
+        cap = L(f"🔍 CRM dastur fayllari · {st['files']} fayl, {st['bytes'] // 1024} KB.\n"
+                "🔒 Lidlar va yozishmalar bu faylda yo'q.\nShu faylni dasturchiga yuboring.",
+                f"🔍 Программные файлы CRM · {st['files']} файлов, {st['bytes'] // 1024} КБ.\n"
+                "🔒 Лидов и переписки в файле нет.\nОтправьте этот файл разработчику.")
+        await ctx.notifier.send_document(chat, data, name, cap)
+
+    ui.bg(job())
+    return ui.join(title("🔍", r.L("CRM'NI O'RGANISH", "ИЗУЧИТЬ CRM")), "", card([
+        r.L("⏳ O'rganilmoqda — 1–2 daqiqada shu chatga fayl keladi. Lidlar va yozishmalar olinmaydi.",
+            "⏳ Изучаю — через 1–2 минуты сюда придёт файл. Лиды и переписка не берутся.")])), kb(nav(r, "s"))
 
 
 # ───────────────────────── «Проёб» guruhi
