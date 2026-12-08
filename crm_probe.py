@@ -193,3 +193,253 @@ async def collect(url: str, session_factory=None) -> tuple[bytes, dict]:
 async def probe(client, username: str) -> tuple[bytes, dict]:
     url = await menu_url(client, username)
     return await collect(url)
+
+
+# ───────────────────────── 2-qadam: kirib, sahifalar SKELETI (egasi, 2026-12-08: «yozishmalar ko'rinmasin»)
+# Bot xodim akkaunti bilan CRM'ga kiradi (Telegram ruxsati + kerak bo'lsa PIN — PIN'ni egasi botga yozadi, saqlanmaydi),
+# bosh sahifa, chatlar ro'yxati va bitta chat sahifasini oladi va ulardan HAMMA YOZUVNI olib tashlaydi: matn, ismlar,
+# raqamlar, havolalardagi ID lar, ichki skriptlar. Faqat teglar, tugmalar va «qayerga yuboriladi» qoladi.
+import json as _json
+from html.parser import HTMLParser
+from urllib.parse import parse_qs, quote
+
+STRUCT_ATTRS = {"hx-get", "hx-post", "hx-put", "hx-patch", "hx-delete", "hx-target", "hx-swap", "hx-trigger",
+                "hx-include", "hx-ext", "hx-select", "hx-push-url", "hx-params", "hx-encoding", "hx-indicator",
+                "hx-boost", "hx-sync", "hx-disinherit", "hx-select-oob", "hx-swap-oob", "sse-connect", "sse-swap",
+                "action", "method", "href", "src", "type", "name", "role", "id", "class", "for", "enctype", "rel",
+                "autocomplete", "inputmode", "maxlength", "minlength", "required", "disabled", "hidden", "multiple",
+                "accept", "form", "formaction", "formmethod", "tabindex", "loading", "async", "defer"}
+JSONISH = {"hx-vals", "hx-headers"}
+VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+
+
+def _mask_text(v: str) -> str:
+    v = re.sub(r"@[\w.]+", "@user", v)
+    v = re.sub(r"[A-Za-z0-9_\-]{12,}", "ID", v)
+    return re.sub(r"\d+", "0", v)
+
+
+def _mask_path(v: str) -> str:
+    """/chats/8f3a91c2/send?x=1 → /chats/{id}/send?x=·  · tashqi havola — faqat sayt nomi."""
+    v = v.strip()
+    if v.startswith(("tel:", "mailto:", "sms:")):
+        return v.split(":", 1)[0] + ":·"
+    if v.startswith(("javascript:", "data:")):
+        return v.split(":", 1)[0] + ":·"
+    p = urlsplit(v)
+    if p.scheme in ("http", "https") or v.startswith("//"):
+        return f"{p.scheme or 'https'}://{p.netloc}/…"
+    segs = []
+    for s_ in p.path.split("/"):
+        segs.append("{id}" if (re.search(r"\d", s_) or len(s_) >= 12 or "@" in s_) else s_)
+    out = "/".join(segs)
+    if p.query:
+        out += "?" + "&".join(f"{k}=·" for k in parse_qs(p.query, keep_blank_values=True))
+    if p.fragment:
+        out += "#·"
+    return out
+
+
+def _mask_attr(name: str, value: str | None) -> str | None:
+    if value is None:
+        return None
+    n = name.lower()
+    if n in ("href", "src", "action", "formaction", "sse-connect") or n.startswith("hx-") and n in (
+            "hx-get", "hx-post", "hx-put", "hx-patch", "hx-delete", "hx-push-url"):
+        return _mask_path(value)
+    if n in JSONISH:
+        v = re.sub(r':\s*"[^"]*"', ':"·"', value)
+        return re.sub(r"\d+", "0", v)
+    if n.startswith("data-"):
+        return _mask_path(value) if value.startswith("/") else ("·" if value else "")
+    if n in STRUCT_ATTRS:
+        return _mask_text(value)
+    return "·" if value else ""
+
+
+class _Skeleton(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.out: list[str] = []
+        self.depth = 0
+        self.skip = 0                      # <script> / <style> ichi — tashlanadi
+        self.forms: list[dict] = []
+        self.calls: set = set()
+
+    def _attrs(self, tag, attrs) -> str:
+        parts = []
+        for k, v in attrs:
+            mv = _mask_attr(k, v)
+            parts.append(k if mv is None else f'{k}="{mv}"')
+            kl = k.lower()
+            if kl in ("hx-get", "hx-post", "hx-put", "hx-patch", "hx-delete", "action", "formaction", "sse-connect"):
+                self.calls.add(f"{kl.replace('hx-', '').upper() if kl.startswith('hx-') else kl} {mv}")
+        if tag == "form":
+            d = dict(attrs)
+            self.forms.append({"action": _mask_path(d.get("action") or ""), "method": (d.get("method") or "get").lower(),
+                               "hx": {k: _mask_attr(k, v) for k, v in attrs if k.startswith("hx-")}, "fields": []})
+        if tag in ("input", "textarea", "select", "button") and self.forms:
+            d = dict(attrs)
+            self.forms[-1]["fields"].append({"tag": tag, "name": d.get("name"), "type": d.get("type")})
+        return (" " + " ".join(parts)) if parts else ""
+
+    def handle_starttag(self, tag, attrs):
+        self.out.append("  " * self.depth + f"<{tag}{self._attrs(tag, attrs)}>")
+        if tag in ("script", "style"):
+            self.skip += 1
+        if tag not in VOID:
+            self.depth += 1
+
+    def handle_startendtag(self, tag, attrs):
+        self.out.append("  " * self.depth + f"<{tag}{self._attrs(tag, attrs)} />")
+
+    def handle_endtag(self, tag):
+        if tag in VOID:
+            return
+        if tag in ("script", "style") and self.skip:
+            self.skip -= 1
+        self.depth = max(0, self.depth - 1)
+        self.out.append("  " * self.depth + f"</{tag}>")
+
+    def handle_data(self, data):
+        if not self.skip and data.strip():
+            self.out.append("  " * self.depth + "…")      # bu yerda yozuv bor edi — olib tashlandi
+
+    def handle_comment(self, data):
+        pass
+
+
+def skeleton(html: str) -> tuple[str, dict]:
+    p = _Skeleton()
+    p.feed(html)
+    p.close()
+    return "\n".join(p.out), {"forms": p.forms, "calls": sorted(p.calls)}
+
+
+async def init_data(client, username: str) -> tuple[str, str]:
+    """Telegram'dan yangi kirish ruxsati (initData) — mini app ochilgandagidek. Har kirishga yangisi kerak."""
+    from telethon.tl.functions.messages import RequestWebViewRequest
+    url = await menu_url(client, username)
+    ent = await client.get_entity(username)
+    res = await client(RequestWebViewRequest(peer=ent, bot=ent, platform="android", from_bot_menu=True, url=url))
+    data = parse_qs(urlsplit(res.url).fragment).get("tgWebAppData", [""])[0]
+    if not data:
+        raise ProbeError("Telegram CRM uchun ruxsat bermadi")
+    return url, data
+
+
+def _csrf(html: str) -> str:
+    m = re.search(r'<meta[^>]+name=["\']csrf-token["\'][^>]+content=["\']([^"\']+)', html) or \
+        re.search(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+name=["\']csrf-token', html)
+    return m.group(1) if m else ""
+
+
+async def _rjson(resp) -> dict:
+    try:
+        return await resp.json(content_type=None)
+    except Exception:
+        return {}
+
+
+async def sign_in(s, client, username: str, key: str, ask_pin) -> str:
+    """CRM'ga kirish: Telegram ruxsati (+ qurilma kaliti); yangi qurilmaga — PIN (egasi botga yozadi). -> yangi kalit."""
+    for attempt in (1, 2):
+        url, init = await init_data(client, username)
+        page = clean(url)
+        p = urlsplit(page)
+        origin = f"{p.scheme}://{p.netloc}"
+        async with s.get(page) as r:
+            html = await r.text(errors="ignore")
+        hdr = {"Origin": origin, "Referer": page, "X-Requested-With": "crm"}
+        if _csrf(html):
+            hdr["X-CSRF-Token"] = _csrf(html)
+        body = {"initData": init, **({"key": key} if key else {})}
+        async with s.post(origin + "/auth/tma", json=body, headers=hdr) as r:
+            st, b = r.status, await _rjson(r)
+        if st == 401 and b.get("error") == "device_key" and key and attempt == 1:
+            key = ""                                    # eski kalit — CRM tanimadi: yangidan (PIN bilan)
+            continue
+        if st == 403 and b.get("error") == "no_access":
+            raise ProbeError("bu akkauntga CRM'ga kirish ruxsati berilmagan")
+        if st >= 400:
+            raise ProbeError(f"CRM kiritmadi ({st} {b.get('error', '')})".strip())
+        if b.get("drop_key"):
+            key = ""
+        key = b.get("key") or key
+        if b.get("pin"):
+            pin_page = f"{origin}/auth/pin?s={quote(str(b['pin']))}"
+            async with s.get(pin_page) as r:
+                ph = await r.text(errors="ignore")
+            if re.search(r'data-state-pin=["\'](set|renew)["\']', ph):
+                raise ProbeError("bu akkauntda CRM PIN'i hali qo'yilmagan — avval telefonda CRM'ga kirib PIN qo'ying")
+            ph_hdr = {"Origin": origin, "Referer": pin_page, "X-Requested-With": "crm",
+                      "X-CSRF-Token": _csrf(ph) or hdr.get("X-CSRF-Token", "")}
+            note = ""
+            for _try in range(3):
+                pin = await ask_pin(note)
+                if not pin:
+                    raise ProbeError("PIN kiritilmadi")
+                async with s.post(origin + "/auth/pin", json={"pin": pin, "nokey": True}, headers=ph_hdr) as r:
+                    st, b = r.status, await _rjson(r)
+                if st < 400:
+                    return b.get("key") or key
+                e = b.get("error", "")
+                if b.get("wait"):
+                    raise ProbeError(f"CRM {b['wait']} soniya kutishni so'radi — keyinroq qayta urining")
+                if e == "pin_wrong":
+                    note = f"PIN noto'g'ri — qolgan urinish: {b.get('left', '?')}"
+                    continue
+                raise ProbeError(f"CRM PIN'ni qabul qilmadi ({e or st}) — telefonda CRM orqali tiklang")
+            raise ProbeError("PIN 3 marta noto'g'ri")
+        return key
+    raise ProbeError("CRM kiritmadi")
+
+
+async def pages(client, username: str, key: str, ask_pin, session_factory=None) -> tuple[bytes, dict, str]:
+    """Kirib: bosh sahifa, chatlar ro'yxati, bitta chat — faqat SKELETI. -> (zip, statistika, yangi kalit)."""
+    import aiohttp
+    make = session_factory or (lambda: aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=40), headers={"User-Agent": UA, "Accept": "text/html,*/*"}))
+    out: dict[str, str] = {}
+    info: dict = {}
+    async with make() as s:
+        new_key = await sign_in(s, client, username, key, ask_pin)
+        base = clean(await menu_url(client, username))
+        root = f"{urlsplit(base).scheme}://{urlsplit(base).netloc}"
+        want = [("bosh_sahifa", root + "/"), ("chatlar", root + "/chats")]
+        got_chat = False
+        for label, u in want:
+            async with s.get(u, allow_redirects=True) as r:
+                if "/auth/" in str(r.url.path):
+                    raise ProbeError("CRM kirgandan keyin ham kirish sahifasiga qaytardi")
+                html = await r.text(errors="ignore")
+            sk, meta = skeleton(html)
+            out[label] = sk
+            info[label] = meta
+            if label == "chatlar" and not got_chat:
+                m = re.search(r'href=["\'](/chats/[A-Za-z0-9_\-]+)["\']', html)
+                if m:
+                    got_chat = True
+                    async with s.get(root + m.group(1)) as r2:
+                        h2 = await r2.text(errors="ignore")
+                    sk2, meta2 = skeleton(h2)
+                    out["bitta_chat"] = sk2
+                    info["bitta_chat"] = meta2
+            del html                                    # asl sahifa saqlanmaydi
+    readme = "\n".join([
+        "CRM sahifalari — SKELET (RD CONTROL bot, 🔍 CRM'ni o'rganish, 2-qadam)",
+        f"Olingan: {time.strftime('%Y-%m-%d %H:%M')}",
+        "",
+        "Har sahifadan HAMMA YOZUV olib tashlangan: matnlar (… bilan belgilangan), ismlar, xabarlar, raqamlar (0),",
+        "uzun ID lar (ID / {id}), @username (@user), tashqi havolalar (faqat sayt nomi), ichki skriptlar va uslublar.",
+        "Faqat teglar, tugmalar va qaysi manzilga so'rov ketishi qoldi.",
+        "",
+        "Sahifalar: " + ", ".join(out),
+    ])
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("README.txt", readme)
+        z.writestr("summary.json", _json.dumps(info, ensure_ascii=False, indent=1))
+        for label, sk in out.items():
+            z.writestr(f"{label}.html", sk)
+    return buf.getvalue(), {"pages": list(out)}, new_key

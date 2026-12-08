@@ -452,6 +452,13 @@ dastur fayllarini** (.html .js .css .map) bitta zip qilib egaga yuboradi.
   **lidlar va yozishmalar olinmaydi**.
 - Bot chatidagi xabarlar matni o'qilmaydi, faqat mini app tugmasining manzili olinadi; username bazaga yozilmaydi.
 
+**2-qadam (🦴 kirib, skelet):** bot shu akkaunt bilan CRM'ga kiradi — Telegram'dan har safar yangi kirish ruxsati
+(initData) olinadi; yangi qurilma bo'lsa CRM 6 xonali PIN so'raydi — bot shu chatda so'raydi, egasi yozadi (xabar darhol
+o'chadi, PIN saqlanmaydi; 3 urinish, 3 daqiqa). CRM bergan qurilma kaliti bazada saqlanadi (`crm_key:<akkaunt>`), keyingi
+safar PIN so'ralmaydi. Bosh sahifa, chatlar ro'yxati va bitta chat olinadi va **hamma yozuv olib tashlanadi**: matn (…),
+ism, xabar, raqam (0), ID ({id}), @username, telefon, tashqi havolalar, ichki skriptlar; asl sahifa saqlanmaydi. Zip'da —
+skelet sahifalar va `summary.json` (formalar, maydon nomlari, qaysi manzilga so'rov ketadi).
+
 ## Buyruqlar
 
 - Shaxsiy chat: `/menu` — panel, `/hisobot` — bugungi hisobot, `/id` — Telegram ID (faqat adminlarga; xodim /start

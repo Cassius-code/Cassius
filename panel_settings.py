@@ -200,26 +200,39 @@ def _probe_accounts(ctx, r: Req) -> list[tuple[int, str]]:
 
 @screen("scp", "owner")
 async def crm_probe_screen(ctx, r: Req):
-    """🔍 CRM'ni o'rganish: qaysi akkaunt orqali → CRM botining username'i → sizga zip (faqat dastur fayllari)."""
+    """🔍 CRM'ni o'rganish: akkaunt → qadam (1 — dastur fayllari; 2 — kirib, sahifalar skeleti) → CRM botining
+    username'i → sizga zip. Lidlar va yozishmalar olinmaydi."""
     accs = _probe_accounts(ctx, r)
+    head = title("🔍", r.L("CRM'NI O'RGANISH", "ИЗУЧИТЬ CRM"))
+    if len(r.args) >= 2:
+        acc, mode = int(r.args[0]), int(r.args[1])
+        if acc not in {a for a, _ in accs}:
+            return r.L("⚠️ Bu akkaunt hozir ulanmagan", "⚠️ Этот аккаунт сейчас не подключён")
+        ui.ask(r, "crm_user", "scp", acc=acc, mode=mode)
+        return ui.join(head, "", card([
+            r.L("CRM ochiladigan botning username'ini yozing, masalan <code>@kompaniya_crm_bot</code>. "
+                "U faqat shu ish uchun ishlatiladi va hech qayerga yozilmaydi.",
+                "Напишите username бота, в котором открывается CRM, например <code>@company_crm_bot</code>. "
+                "Он нужен только для этого и нигде не сохраняется.")])), ui.cancel_kb(r, f"scp:{acc}")
     if r.args:
         acc = int(r.args[0])
         if acc not in {a for a, _ in accs}:
             return r.L("⚠️ Bu akkaunt hozir ulanmagan", "⚠️ Этот аккаунт сейчас не подключён")
-        ui.ask(r, "crm_user", "scp", acc=acc)
-        return ui.join(title("🔍", r.L("CRM'NI O'RGANISH", "ИЗУЧИТЬ CRM")), "", card([
-            r.L("CRM ochiladigan botning username'ini yozing, masalan <code>@kompaniya_crm_bot</code>. "
-                "U faqat shu ish uchun ishlatiladi va hech qayerga yozilmaydi.",
-                "Напишите username бота, в котором открывается CRM, например <code>@company_crm_bot</code>. "
-                "Он нужен только для этого и нигде не сохраняется.")])), ui.cancel_kb(r, "scp")
-    lines = [r.L("Bot CRM'ning <b>faqat dastur fayllarini</b> oladi (tugmalar, oynalar, xabar qanday yuborilishi) va "
-                 "sizga bitta fayl qilib yuboradi.",
-                 "Бот возьмёт <b>только программные файлы</b> CRM (кнопки, экраны, как отправляется сообщение) и "
-                 "пришлёт вам одним файлом."),
-             r.L("🔒 Lidlar, yozishmalar va parollar olinmaydi: saytga hech qanday ruxsat yuborilmaydi, bunday "
-                 "so'rovga CRM shaxsiy ma'lumot bermaydi.",
-                 "🔒 Лиды, переписка и пароли не берутся: сайту не отправляется никакой доступ — без него CRM "
-                 "личные данные не отдаёт."),
+        lines = [r.L("<b>1-qadam</b> — CRM'ning hammaga ochiq dastur fayllari (kirmasdan).",
+                     "<b>Шаг 1</b> — открытые программные файлы CRM (без входа)."),
+                 r.L("<b>2-qadam</b> — bot shu akkaunt bilan CRM'ga kiradi (yangi qurilma bo'lsa — PIN'ni shu chatga "
+                     "yozasiz, saqlanmaydi), bosh sahifa, chatlar ro'yxati va bitta chatni oladi va ulardan <b>hamma "
+                     "yozuvni olib tashlaydi</b>: ism, xabar, raqam, havola. Faylga faqat tugmalar skeleti tushadi.",
+                     "<b>Шаг 2</b> — бот входит в CRM этим аккаунтом (если новое устройство — PIN пишете сюда, не "
+                     "сохраняется), берёт главную, список чатов и один чат и <b>убирает весь текст</b>: имена, "
+                     "сообщения, цифры, ссылки. В файл попадает только скелет кнопок.")]
+        return ui.join(head, "", card(lines)), kb(
+            [(r.L("📦 1-qadam: dastur fayllari", "📦 Шаг 1: программные файлы"), f"scp:{acc}:1")],
+            [(r.L("🦴 2-qadam: kirib, skelet", "🦴 Шаг 2: со входом, скелет"), f"scp:{acc}:2")], nav(r, "scp"))
+    lines = [r.L("Bot CRM'ning tuzilishini o'rganadi va sizga fayl yuboradi.",
+                 "Бот изучит устройство CRM и пришлёт вам файл."),
+             r.L("🔒 Lidlar, yozishmalar va parollar faylga tushmaydi.",
+                 "🔒 Лиды, переписка и пароли в файл не попадают."),
              r.L("Qaysi akkaunt orqali? CRM'ga ruxsat berilgan xodim akkauntini tanlang (yo'q bo'lsa — avval "
                  "⚙️ → 📲 Push akkauntlar orqali ulang).",
                  "Через какой аккаунт? Выберите аккаунт сотрудника с доступом к CRM (если его нет — сначала "
@@ -228,11 +241,29 @@ async def crm_probe_screen(ctx, r: Req):
     if not accs:
         lines.append(r.L("⚠️ Hozir ulangan akkaunt yo'q.", "⚠️ Сейчас нет подключённых аккаунтов."))
     rows.append(nav(r, "s"))
-    return ui.join(title("🔍", r.L("CRM'NI O'RGANISH", "ИЗУЧИТЬ CRM")), "", card(lines)), kb(*rows)
+    return ui.join(head, "", card(lines)), kb(*rows)
+
+
+PIN_WAIT: dict = {}                        # egasi → kutilayotgan PIN (asyncio.Future); PIN hech qayerga yozilmaydi
+
+
+@on_input("crm_pin", "owner")
+async def crm_pin_in(ctx, r: Req):
+    pin = re.sub(r"\D", "", r.text or "")
+    if len(pin) != 6:
+        return r.L("⚠️ PIN — 6 ta raqam", "⚠️ PIN — 6 цифр")
+    fut = PIN_WAIT.get(r.uid)
+    if fut is None or fut.done():
+        return r.L("⚠️ PIN hozir kutilmayapti", "⚠️ PIN сейчас не ожидается")
+    fut.set_result(pin)
+    return ui.join(title("🔍", r.L("CRM'NI O'RGANISH", "ИЗУЧИТЬ CRM")), "", card([
+        r.L("⏳ PIN yuborildi — tekshirilmoqda. Xabaringiz o'chirildi, PIN saqlanmaydi.",
+            "⏳ PIN отправлен — проверяю. Ваше сообщение удалено, PIN не сохраняется.")])), kb(nav(r, "s"))
 
 
 @on_input("crm_user", "owner")
-async def crm_probe_run(ctx, r: Req, acc: int):
+async def crm_probe_run(ctx, r: Req, acc: int, mode: int = 1):
+    import asyncio
     from .accounts import MAIN
     u = P.norm_username((r.text or "").strip())
     if not u or not P.valid_username(u):
@@ -242,13 +273,37 @@ async def crm_probe_run(ctx, r: Req, acc: int):
     if client is None:
         return r.L("⚠️ Akkaunt ulanmagan", "⚠️ Аккаунт не подключён")
     ui.WAIT.pop(r.uid, None)
-    chat, lang = r.chat_id, r.lang
+    chat, lang, uid = r.chat_id, r.lang, r.uid
+    L = (lambda uz, ru: ru if lang == "ru" else uz)
+
+    async def ask_pin(note: str) -> str | None:
+        """CRM PIN so'radi: egasi shu chatga yozadi (xabar darhol o'chadi), 3 daqiqa kutiladi."""
+        fut = asyncio.get_running_loop().create_future()
+        PIN_WAIT[uid] = fut
+        ui.WAIT[uid] = {"act": "crm_pin", "data": {}, "back": "s"}
+        await ctx.bot.send_message(chat, (f"⚠️ {note}\n" if note else "") + L(
+            "🔢 CRM yangi qurilma uchun PIN so'radi. 6 xonali CRM PIN'ini shu chatga yozing — xabaringiz darhol "
+            "o'chadi, PIN saqlanmaydi. 3 daqiqa kutaman.",
+            "🔢 CRM просит PIN для нового устройства. Напишите сюда 6-значный PIN CRM — сообщение сразу удалится, "
+            "PIN не сохраняется. Жду 3 минуты."))
+        try:
+            return await asyncio.wait_for(fut, 180)
+        except asyncio.TimeoutError:
+            return None
+        finally:
+            PIN_WAIT.pop(uid, None)
+            if (ui.WAIT.get(uid) or {}).get("act") == "crm_pin":
+                ui.WAIT.pop(uid, None)
 
     async def job():
         from . import crm_probe
-        L = (lambda uz, ru: ru if lang == "ru" else uz)
         try:
-            data, st = await crm_probe.probe(client, u)
+            if mode == 2:
+                kname = f"crm_key:{acc}"                # CRM qurilma kaliti (PIN keyin qayta so'ralmasin)
+                data, st, new_key = await crm_probe.pages(client, u, ctx.db.get(kname), ask_pin)
+                ctx.db.set(kname, new_key or "")
+            else:
+                data, st = await crm_probe.probe(client, u)
         except crm_probe.ProbeError as exc:
             await ctx.bot.send_message(chat, L(f"⚠️ CRM o'rganilmadi: {exc}", f"⚠️ CRM не изучен: {exc}"))
             return
@@ -257,17 +312,24 @@ async def crm_probe_run(ctx, r: Req, acc: int):
             await ctx.bot.send_message(chat, L(f"⚠️ CRM o'rganilmadi ({type(exc).__name__})",
                                                f"⚠️ CRM не изучен ({type(exc).__name__})"))
             return
-        name = f"crm_{st['host'].replace(':', '_')}_{time.strftime('%Y%m%d_%H%M')}.zip"
-        cap = L(f"🔍 CRM dastur fayllari · {st['files']} fayl, {st['bytes'] // 1024} KB.\n"
-                "🔒 Lidlar va yozishmalar bu faylda yo'q.\nShu faylni dasturchiga yuboring.",
-                f"🔍 Программные файлы CRM · {st['files']} файлов, {st['bytes'] // 1024} КБ.\n"
-                "🔒 Лидов и переписки в файле нет.\nОтправьте этот файл разработчику.")
+        if mode == 2:
+            name = f"crm_skelet_{time.strftime('%Y%m%d_%H%M')}.zip"
+            cap = L(f"🦴 CRM sahifalari skeleti: {', '.join(st['pages'])}.\n"
+                    "🔒 Hamma yozuv (ism, xabar, raqam, havola) olib tashlangan.\nShu faylni dasturchiga yuboring.",
+                    f"🦴 Скелет страниц CRM: {', '.join(st['pages'])}.\n"
+                    "🔒 Весь текст (имена, сообщения, цифры, ссылки) убран.\nОтправьте этот файл разработчику.")
+        else:
+            name = f"crm_{st['host'].replace(':', '_')}_{time.strftime('%Y%m%d_%H%M')}.zip"
+            cap = L(f"🔍 CRM dastur fayllari · {st['files']} fayl, {st['bytes'] // 1024} KB.\n"
+                    "🔒 Lidlar va yozishmalar bu faylda yo'q.\nShu faylni dasturchiga yuboring.",
+                    f"🔍 Программные файлы CRM · {st['files']} файлов, {st['bytes'] // 1024} КБ.\n"
+                    "🔒 Лидов и переписки в файле нет.\nОтправьте этот файл разработчику.")
         await ctx.notifier.send_document(chat, data, name, cap)
 
     ui.bg(job())
     return ui.join(title("🔍", r.L("CRM'NI O'RGANISH", "ИЗУЧИТЬ CRM")), "", card([
-        r.L("⏳ O'rganilmoqda — 1–2 daqiqada shu chatga fayl keladi. Lidlar va yozishmalar olinmaydi.",
-            "⏳ Изучаю — через 1–2 минуты сюда придёт файл. Лиды и переписка не берутся.")])), kb(nav(r, "s"))
+        r.L("⏳ O'rganilmoqda — 1–2 daqiqada shu chatga fayl keladi. PIN so'ralsa, shu chatga yozasiz.",
+            "⏳ Изучаю — через 1–2 минуты сюда придёт файл. Если спросят PIN — напишете сюда.")])), kb(nav(r, "s"))
 
 
 # ───────────────────────── «Проёб» guruhi
