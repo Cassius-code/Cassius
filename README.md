@@ -463,7 +463,9 @@ skelet sahifalar va `summary.json` (formalar, maydon nomlari, qaysi manzilga so'
 yozilgan havolalar (yozuv bo'yicha topilganda ID'li — lid chati — olinmaydi) — 2 qavatgacha, eng ko'pi 12 sahifa —
 `menyu_N` (skelet; JSON bo'lsa faqat kalitlar tuzilishi). Faqat GET: hech narsa yaratilmaydi, o'chirilmaydi, yuborilmaydi;
 lidning rasm/video/hujjatlari (`/media/`, fayl kengaytmalari, html/json bo'lmagan javob) olinmaydi.
-`dastur/` — kirgandan keyin yuklanadigan CRM dastur fayllari (`/static/*.js`, kutubxonalarsiz).
+`dastur/` — kirgandan keyin yuklanadigan CRM dastur fayllari (`/static/`, `/chats/static/`, `/push/static/` … `*.js`,
+kutubxonalarsiz). Bitta chat — ro'yxatdagi ID'li lid chati (voronka/shablon bo'limlari emas); menyu ichidagi tablar va
+alohida yozuvlar (masalan bitta chek) olinmaydi.
 
 ## Buyruqlar
 

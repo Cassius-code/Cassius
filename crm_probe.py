@@ -331,17 +331,19 @@ def skeleton(html: str) -> tuple[str, dict]:
 # Заметка; chatlar tepasidagi «shablon qo'shish» — «o'rgansin, ammo chat o'qimasin»). Havolalar: 📎 menyu (id/class'ida
 # «attachmenu») ichidagi hamma GET manzil, manzilida shu bo'limlar so'zi yoki yonida ularning nomi yozilgani.
 # Faqat GET (sahifani ko'rish); o'chirish/yuborish/chiqish va lidning fayllari (rasm, video, hujjat) — umuman olinmaydi.
-MENU_WORD = re.compile(r"templ|snippet|canned|preset|attach|quick|schedul|later|delay|note|receipt|cheque|шаблон", re.I)
+MENU_WORD = re.compile(r"templ|tpl|snippet|canned|preset|macro|remind|attach|quick|schedul|later|delay|note|receipt|cheque"
+                       r"|шаблон", re.I)
 URL_ATTR = re.compile(r"""\b(?:href|hx-get|data-[\w-]*(?:url|href|src|get))\s*=\s*["'](/[^"'#\s]+)["']""", re.I)
 MENU_NEAR = re.compile(r"""\b(?:href|hx-get|data-[\w-]*(?:url|href|src|get))\s*=\s*["'](/[^"'#\s]+)["'][^>]*>"""
                        r"""(?:[^<]{0,120}<(?!/?(?:a|button|li)\b)[^>]*>){0,4}[^<]{0,120}"""
                        r"""(?:шаблон|быстрые\s+кнопки|квитанци|отправить\s+позже|заметк)""", re.I)
 UNSAFE = re.compile(r"delete|remove|/del\b|logout|signout|exit|send|archive|close|block|ban\b|/auth|/api/|download"
                     r"|/media/|/files?/|\.(?:jpe?g|png|gif|webp|heic|mp4|mov|webm|ogg|oga|mp3|m4a|pdf|zip)\b", re.I)
-STATIC_JS = re.compile(r"""<script\b[^>]*?\bsrc\s*=\s*["'](/static/[^"'?#]+\.m?js)(?:\?[^"']*)?["']""", re.I)
-JS_SKIP = ("htmx", "idiomorph", "telegram-web-app")       # tayyor kutubxonalar — CRM'ning o'z kodi emas
+# /static/, /chats/static/, /push/static/ … — CRM bo'limlarining dastur fayllari (chat va 📎 menyu /chats/static/ da)
+STATIC_JS = re.compile(r"""<script\b[^>]*?\bsrc\s*=\s*["'](/(?:[\w-]+/)?static/[^"'?#]+\.m?js)(?:\?[^"']*)?["']""", re.I)
+JS_SKIP = ("htmx", "idiomorph", "telegram-web-app", "/vendor/")   # tayyor kutubxonalar — CRM'ning o'z kodi emas
 MAX_MENU_PAGES = 12
-MAX_JS = 20
+MAX_JS = 45
 
 
 class _AttachMenu(HTMLParser):
@@ -517,8 +519,9 @@ async def pages(client, username: str, key: str, ask_pin, session_factory=None) 
             info[label] = meta
             harvest(html)
             if label == "chatlar" and not got_chat:
+                # lid chati — ID'li havola (/chats/funnel, /chats/templates kabi bo'limlar emas)
                 chat_path = next((x for x in re.findall(r'href=["\'](/chats/[A-Za-z0-9_\-]+)["\']', html)
-                                  if not MENU_WORD.search(x)), "")     # /chats/templates kabi bo'lim — chat emas
+                                  if "{id}" in _mask_path(x) and not MENU_WORD.search(x)), "")
                 if chat_path:
                     got_chat = True
                     async with s.get(root + chat_path) as r2:
@@ -532,11 +535,15 @@ async def pages(client, username: str, key: str, ask_pin, session_factory=None) 
         # 📎 menyu bo'limlari: topilgan havolalar bo'yicha 2 qavatgacha, faqat GET, faqat skelet
         info["menyu_havolalar"] = [_mask_path(u) for u in dict.fromkeys(links)]
         queue, seen, n = list(dict.fromkeys(links)), {"/", "/chats", chat_path}, 0
+        first = set(queue)                              # sahifalarning o'zida topilganlar; ichkaridagilar — faqat yangi bo'lim
         while queue and n < MAX_MENU_PAGES:
             u = queue.pop(0)
-            if u in seen or UNSAFE.search(u):
+            path = u.split("?", 1)[0]
+            if u in seen or path in seen or UNSAFE.search(u):
                 continue
-            seen.add(u)
+            if u not in first and "{id}" in _mask_path(path):
+                continue                                # ichkaridagi alohida yozuv (masalan bitta chek) — kerak emas
+            seen.update((u, path))
             h3 = ""
             for hx in ({}, {"HX-Request": "true"}):     # htmx bo'lagi bo'lsa — sayt o'zi kabi so'raladi
                 async with s.get(root + u, headers=hx, allow_redirects=True) as r:
