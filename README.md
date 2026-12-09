@@ -495,7 +495,7 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
   papkaga qo'shiladi (uning «Мои» bo'limi); ✏️ nomi va 🗑 o'chirish u yerda ham takrorlanadi. Natija shu ekranda:
   «👥 Sherik CRM'ida ham ✅» yoki sababi (bizning CRM'ga baribir qo'shiladi). ⏸ — vaqtincha to'xtatish.
   **📤 Hammasini ko'chirish** — oldin qo'shilgan shablonlarni ham bir marta ko'chiradi: o'z papkalarimizdagi (📣 «PUSH»siz)
-  o'zimizning shablonlar — o'sha nomli papkalarga, fayli bilan. Zanjir va albom ko'chmaydi (CRM ularni bir bo'lakda
+  o'zimizning shablonlar — o'sha nomli papkalarga, fayli bilan (fayl CRM sahifasi ko'rsatgan manzildan olinadi). Zanjir va albom ko'chmaydi (CRM ularni bir bo'lakda
   bermaydi — CRM'da qo'lda), jamoa/umumiy shablonlar — sherikka o'zi ko'rinadi. Natija shu chatga: ✅ ko'chirildi,
   ⏭ oldin ko'chirilgan, ⛓ zanjir/albom, 📦 50 MB dan katta, ✖️ bo'lmadi (sababi bilan; ketma-ket 3 ta bo'lmasa —
   to'xtaydi, qayta bosilsa qolganidan davom etadi). Qayta bosilsa hech narsa ikki marta ko'chmaydi. Bazada faqat ikki

@@ -216,19 +216,32 @@ class _Rows(HTMLParser):
 class _Tpls(HTMLParser):
     """Papkadagi shablonlar: <article class="tpl-item" data-t data-title data-kind data-version data-desc data-ru data-uz
     data-stage data-edit> — ID, nom, tur va CRM'ning o'z «Изменить» oynasi yuboradigan maydonlar (nom o'zgartirilganda
-    qolganlari aynan shunday qaytariladi). data-edit — o'zimizniki (o'zgartirish, o'chirish mumkin)."""
+    qolganlari aynan shunday qaytariladi). data-edit — o'zimizniki (o'zgartirish, o'chirish mumkin). url — shablon
+    ichidagi <audio|video|img|source src> (yoki <a href>) fayl manzili: CRM sahifada qaysi manzildan ko'rsatsa, bot ham
+    faylni o'shandan oladi (egasi, 2026-12-09: taxmin qilingan manzil haqiqiy CRM'da 404 bergan)."""
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.items: list[dict] = []
+        self._in = False
 
     def handle_starttag(self, tag, attrs):
         d = {k: (v or "") for k, v in attrs}
-        if "tpl-item" in d.get("class", "").split() and d.get("data-t"):
+        if tag == "article" and "tpl-item" in d.get("class", "").split() and d.get("data-t"):
             self.items.append({"id": d["data-t"], "title": d.get("data-title", ""), "kind": d.get("data-kind", ""),
                                "version": d.get("data-version", ""), "desc": d.get("data-desc", ""),
                                "ru": d.get("data-ru", ""), "uz": d.get("data-uz", ""), "stage": d.get("data-stage", ""),
-                               "edit": "data-edit" in d, "parts": d.get("data-parts", "")})
+                               "edit": "data-edit" in d, "parts": d.get("data-parts", ""), "url": ""})
+            self._in = True
+            return
+        if self._in and tag in ("audio", "video", "source", "img", "a") and not self.items[-1]["url"]:
+            u = (d.get("href") if tag == "a" else d.get("src")) or ""
+            if "/media" in u and u.startswith("/") and not u.startswith("//"):
+                self.items[-1]["url"] = u
+
+    def handle_endtag(self, tag):
+        if tag == "article":
+            self._in = False
 
 
 class _Statuses(HTMLParser):

@@ -1135,7 +1135,7 @@ def _copy_job(ctx, r: Req) -> None:
         if stop:
             out.append("⚠️ " + L("To'xtadi: ", "Остановлено: ") + stop.removeprefix("⚠️ ")
                        + L(" — qayta bossangiz, qolganidan davom etadi.", " — нажмите снова, продолжит с оставшихся."))
-        await ctx.bot.send_message(chat, "\n".join(out))
+        await ctx.bot.send_message(chat, "\n".join(out), parse_mode="HTML")
     ui.bg(job())
 
 
