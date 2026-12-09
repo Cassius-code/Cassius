@@ -74,6 +74,10 @@ class CrmError(Exception):
         self.status = status
 
 
+class NoChats(CrmError):
+    """CRM'da birorta chat yo'q — shablonlar katalogini ochadigan chat yo'q."""
+
+
 class _Expired(Exception):
     """CRM seansi tugagan (qayta kirish kerak)."""
 
@@ -247,6 +251,53 @@ def parse_templates(html: str) -> list[dict]:
     return p.items
 
 
+def _cat_item(it: dict) -> dict:
+    """CRM katalogidagi bitta shablon — papka sahifasidagi (_Tpls) bilan bir xil ko'rinishga."""
+    kind = str(it.get("kind") or "text")
+    parts = it.get("parts") or []
+    if not isinstance(parts, list):
+        parts = [x for x in str(parts).replace(";", ",").split(",") if x.strip()]
+    ptexts = [str(p.get("ru") or p.get("uz") or "") for p in parts if isinstance(p, dict) and p.get("kind") != "voice"]
+    return {"id": str(it.get("id") or ""), "title": str(it.get("title") or ""), "kind": kind,
+            "version": str(it.get("version") if it.get("version") is not None else ""), "desc": str(it.get("desc") or ""),
+            "ru": str(it.get("ru") or ""), "uz": str(it.get("uz") or ""), "stage": str(it.get("stage") or ""),
+            "edit": bool(it.get("edit")), "url": str(it.get("url") or ""),
+            "parts": ",".join(str(p.get("id") or k) if isinstance(p, dict) else str(p).strip()
+                              for k, p in enumerate(parts, 1)),
+            "ptexts": [x for x in ptexts if x.strip()], "scope": str(it.get("scope") or "own"),
+            "folder": str(it.get("folder") or ""), "grade": str(it.get("grade") or "both"), "pin": bool(it.get("pin"))}
+
+
+TEAM_GRADES = (("both", "FD+RD"), ("fd", "FD"), ("rd", "RD"))
+
+
+def catalog_sections(items: list[dict], folders: list[str] | None = None, skip=()) -> list[tuple[str, str, list[dict]]]:
+    """Katalogni CRM'dagi kabi bo'limlarga: jamoaning «FD+RD», «FD», «RD» papkalari, papkalar, «Общие», «Мои» ->
+    [(kalit, nomi, shablonlar)]. Har bo'limda mahkamlanganlari (📌) birinchi. skip — bu papkalar yo'q (botning PUSH,
+    DOJIM)."""
+    no = {x.upper() for x in skip}
+    items = [t for t in items if not (t["folder"] and t["folder"].upper() in no)]
+    out, placed = [], set()
+
+    def add(key: str, label: str, rows: list[dict]) -> None:
+        rows = [t for t in rows if t["id"] not in placed]
+        if rows:
+            placed.update(t["id"] for t in rows)
+            out.append((key, label, sorted(rows, key=lambda t: not t["pin"])))
+
+    loose = [t for t in items if not t["folder"]]
+    for g, name in TEAM_GRADES:
+        add("team-" + g, name, [t for t in loose if t["scope"] == "team" and (t["grade"] or "both") == g])
+    names = [n for n in (folders or []) if n and n.upper() not in no]
+    names += sorted({t["folder"] for t in items if t["folder"]} - set(names))
+    for n in names:
+        add("f:" + n, n, [t for t in items if t["folder"] == n])
+    add("common", "Общие", [t for t in loose if t["scope"] == "common"])
+    add("own", "Мои", [t for t in loose if t["scope"] == "own"])
+    add("other", "…", items)
+    return out
+
+
 def send_key(acc_id: int, chat: str, push_id: int) -> str:
     """Bitta Push bitta chatga — doim bir xil kalit: qayta urinishda ham CRM ikki marta yubormaydi."""
     return str(uuid.uuid5(uuid.NAMESPACE_URL, f"rdcontrol-crm-push:{acc_id}:{chat}:{push_id}"))
@@ -272,6 +323,7 @@ class CrmSession:
         self.ask_pin = None
         self.status_opts: list[tuple[str, str]] = []      # lid statuslari (kirganda chatlar sahifasidan)
         self._plain: dict[bool, object] = {}                # oxirgi marta CRM qabul qilgan til yo'li (matnli/matnsiz)
+        self._cat_chat = ""                                 # shablonlar katalogi shu chatdan ochiladi
 
     def _session(self):
         if self._make is not None:
@@ -407,6 +459,29 @@ class CrmSession:
         html = await self.call("GET", "/chats/tpl/feed?topic=" + quote(folder, safe=""), text=True)
         return parse_templates(html)
 
+    async def catalog(self) -> tuple[list[dict], list[str]]:
+        """Hamma shablon — xodim CRM'da chatdan «📎 → Шаблоны» ochganda ko'radigani: «Мои», jamoaniki («FD+RD», «FD»,
+        «RD»), «Общие» va papkalar -> (shablonlar, papkalar). Katalog chatdan ochiladi — ro'yxatdagi birinchi chatdan
+        (chatning o'zi o'qilmaydi)."""
+        for again in (False, True):
+            if again or not self._cat_chat:
+                rows = await self.chats()
+                if not rows:
+                    raise NoChats("CRM'da chat yo'q — shablonlar katalogini ochib bo'lmadi")
+                self._cat_chat = rows[0]["chat"]
+            try:
+                j = await self.call("GET", f"/chats/{quote(str(self._cat_chat), safe='')}/catalog")
+            except CrmError as exc:
+                if exc.status in (403, 404) and not again:  # chat yo'qolgan yoki boshqaniki — boshqasidan
+                    self._cat_chat = ""
+                    continue
+                raise
+            if not isinstance(j, dict) or not isinstance(j.get("items"), list):
+                raise CrmError("CRM shablonlar ro'yxatini bermadi")
+            items = [_cat_item(x) for x in j["items"] if isinstance(x, dict) and x.get("id")]
+            return items, [str(f) for f in (j.get("folders") or []) if f]
+        raise CrmError("CRM shablonlar ro'yxatini bermadi")
+
     async def tpl_off(self, tid: str) -> None:
         """🗑 Shablonni o'chirish — CRM'ning o'z «Удалить»i (o'chirilgan shablon CRM'da «Отменить» bilan qaytadi)."""
         await self.call("POST", f"/chats/templates/{quote(tid, safe='')}/off", js={})
@@ -420,6 +495,9 @@ class CrmSession:
 
     async def tpl_media(self, t: dict) -> tuple[bytes, str]:
         """👁 Shablon fayli (video, ovoz, кружок, rasm, fayl) — (baytlar, Content-Type); CRM ham shu manzildan ko'rsatadi."""
+        url = t.get("url") or ""
+        if url.startswith("/") and not url.startswith("//"):     # katalog o'zi bergan manzil
+            return await self.call("GET", url, binary=True)
         return await self.call("GET", f"/chats/templates/{quote(t['id'], safe='')}/media?v="
                                       + quote(str(t.get("version") or ""), safe=""), binary=True)
 

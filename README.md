@@ -556,6 +556,12 @@ Bosh menyudagi **📎 Shablonlar** — CRM'dagi oddiy shablonlar: chatda 📎 �
 1. **Papkalar** — «📁 Шаблоны» (asosiy, papkasiz) va CRM'dagi papkalar; **➕ Yangi papka** — nomini yozasiz (40
    belgigacha, «PUSH» va «DOJIM» — mumkin emas), bot uni CRM'da darhol ochadi (bor bo'lsa — ikkinchisi ochilmaydi).
    «📥 Guruhdan» — guruhdagi shablonlarni ko'chirish (pastda).
+   **CRM'dagi hamma shablon** (egasi, 2026-12-09: «faqat bot orqali kiritilgani ko'rsatyapti, hammasini emas»): 📁
+   papkalardan keyin — jamoa va umumiy bo'limlar, soni bilan: **👥 FD+RD · 12**, **👥 FD**, **👥 RD**, jamoaning
+   papkalari (📁), **🌐 Umumiy** («Общие»). Ular CRM'da chatdan «📎 → Шаблоны» ochilgandagi katalogdan olinadi (bot
+   ro'yxatdagi birinchi chatdan ochadi — chatning o'zi o'qilmaydi). Bu bo'limlarda shablonni bosib 👁 ko'rasiz (CRM
+   o'zgartirishga ruxsat bersa — ✏️ 🗑 ham); yangi shablon bu yerga qo'shilmaydi — 📁 o'z papkalaringizga. Katalog
+   olinmasa — 📁 papkalar baribir ishlaydi, sababi bir qatorda. CRM'da birorta chat bo'lmasa — faqat 📁 papkalar.
 2. **📁 Papka** — ichidagi shablonlar tugma bo'lib (🎤 / ⭕ / 🎬 / 🖼 / 📄 / ✏️ / ⛓ belgisi va nomi; 20 tadan ko'p
    bo'lsa — «◀ 1/3 ▶» sahifalar). Shu ekranda yangi shablon kutiladi:
    - 🎤 ovozli, ⭕ кружок, 🎬 video, 🖼 rasm, 📄 fayl (20 MB gacha) yoki ✏️ matn yuborasiz yoki pereslat qilasiz
@@ -591,10 +597,14 @@ shablonlarni CRM'ga ko'chirish kerak va har biriga nom berish kerak».
    shablon (🎤 ovozli, ⭕ кружок, 🎬 video, 🖼 rasm, 📄 fayl, ✏️ matn; xizmat xabarlari va stikerlar — yo'q). Bo'limni
    bosib ✅/⚪ — ko'chiriladi/yo'q. «PUSH»/«DOJIM» nomli bo'lim — «push ·» papkasiga (📣 Push'ga aralashmaydi).
 4. Nom:
-   - **⚡ Ko'chirish (avtomatik nom)** — xabar ostidagi yozuvning birinchi qatori (matn bo'lsa — boshi), yozuv bo'lmasa
-     «Bo'lim 3». Panelda «⏳ Ko'chirilmoqda: 12/40», ⏹ — to'xtatish.
-   - **✍️ Birma-bir nomlab** — bot har xabarni shu chatga ko'rsatadi (guruhdan nusxa) va «NOM 3/40» deb so'raydi: nom
-     yozasiz yoki «✅ «taklif»» ni bosasiz, «⏭ O'tkazish», «⏹ To'xtatish». 30 daqiqa javob bo'lmasa — to'xtaydi.
+   - **✍️ Birma-bir: ko'rib, nom berib** (birinchi tugma; egasi, 2026-12-09: «qo'shmoqchi bo'lganini menga tashlashi
+     kerak — ko'rib, eshitib keyin nom beraman») — bot har shablonning **o'zini** shu chatga yuboradi (🎤 ovoz — ovoz,
+     ⭕ кружок, 🎬 video, 🖼 rasm, 📄 fayl, ✏️ matn) va ostida «✍️ NOM 3/40 · 👆 CRM'ga shu ketadi — nomini yozing»:
+     nom yozasiz yoki «✅ «taklif»» ni bosasiz, «⏭ O'tkazish», «⏹ To'xtatish». Avval guruhdan nusxa; bot nusxa ololmasa
+     (guruhda nusxa olish yopiq va h.k.) — akkaunt faylni yuklab oladi va bot faylning o'zini yuboradi (o'sha fayl
+     CRM'ga ham ketadi — ikkinchi marta yuklanmaydi; mp3 — audio bo'lib). 30 daqiqa javob bo'lmasa — to'xtaydi.
+   - **⚡ Hammasini birdan (avtomatik nom)** — xabar ostidagi yozuvning birinchi qatori (matn bo'lsa — boshi), yozuv
+     bo'lmasa «Bo'lim 3». Panelda «⏳ Ko'chirilmoqda: 12/40», ⏹ — to'xtatish.
    Keyin nomni 📎 Shablonlar'da ✏️ bilan o'zgartirsa bo'ladi.
 5. Natija: ✅ nechta ko'chdi, ⏭ o'tkazildi, ✖️ bo'lmadi (sababi bilan: 50 MB dan katta fayl — nom ham so'ralmaydi;
    CRM ketma-ket 3 marta rad etsa — to'xtaydi). 👥 Xodim CRM ulangan bo'lsa — u yerga ham. Qayta bosilsa — **faqat
@@ -611,7 +621,10 @@ ko'rishi kerak bo'ladi».
 **Qoida yaratish** (➕ Yangi qoida — qadamma-qadam):
 1. **💬 Matningiz** — CRM'da lidga yozadigan matn, aynan shunday (kamida 8 harf).
 2. **⏱ Qachon shablon** — «10–20 daq» (har lidga tasodifiy), «5–10», «20–40» tugmasi yoki o'zingiz yozasiz (`15`, `10-30`).
-3. **📎 Shablon** — 📎 Shablonlar'dagi papkadan (⛓ zanjirlar — yo'q).
+3. **📎 Shablon** — CRM'dagi hamma shablondan (egasi, 2026-12-09: «faqat bot orqali kiritilgani ko'rsatyapti»):
+   bo'limlar soni bilan — 👥 FD+RD / FD / RD, 📁 papkalar, 🌐 Umumiy, 👤 Meniki; 📌 mahkamlanganlari birinchi, 20 tadan
+   ko'p bo'lsa — «◀ 1/3 ▶». ⛓ Zanjirlar tanlanmaydi (bot ular qachon tugashini bilmaydi — ekranda aytiladi); Push va
+   Avto-dojim'ning o'z papkalari yo'q.
 4. **💬 Javob bo'lmasa — matn** (ixtiyoriy, «⏭ Kerak emas»): bot uni CRM'dagi alohida «DOJIM» papkasiga shablon qilib
    qo'shadi (📎 Shablonlar'da ko'rinmaydi), tarjimasiz — aynan siz yozgandek ketadi.
 5. **⏱ Qachon matn** — shablondan necha daqiqa keyin (30 / 60 / 120 yoki yozasiz).

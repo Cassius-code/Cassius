@@ -7,7 +7,8 @@ shablonlar bor — unga botni qo'shib, u yerdagi shablonlarni CRM'ga ko'chirish 
   akkauntlardan biri o'qiydi — o'sha akkaunt guruhda a'zo bo'lishi kerak.
 * Har bo'lim (topic) — CRM'da o'sha nomli papka; har xabar (🎤 ovoz, ⭕ кружок, 🎬 video, 🖼 rasm, 📄 fayl, ✏️ matn) —
   shablon. Nom: ⚡ avtomatik (xabar ostidagi yozuvning birinchi qatori yoki «Bo'lim 3») yoki ✍️ birma-bir — bot har
-  birini ko'rsatadi, egasi nom yozadi yoki taklifni bosadi. Keyin ✏️ bilan o'zgartirsa bo'ladi.
+  birining o'zini (ovoz, video, rasm…) egaga yuboradi, egasi ko'rib-eshitib nom yozadi yoki taklifni bosadi. Keyin ✏️
+  bilan o'zgartirsa bo'ladi.
 * Ko'chirilgani eslab qolinadi — qayta bosilsa faqat yangilari ko'chadi. 👥 xodim CRM'i ulangan bo'lsa — u yerga ham.
 """
 from __future__ import annotations
@@ -233,9 +234,9 @@ async def _group(ctx, r: Req, gid: int, act: str = "", arg: str = ""):
     running = JOB.get("uid") == r.uid
     if running:
         lines.append(r.L("⏳ Ko'chirish ketyapti.", "⏳ Идёт перенос."))
-    lines.append(r.L("<i>Bo'limni bosing — ✅ ko'chiriladi / ⚪ yo'q. ⚡ — nomlar avtomatik (yozuvdan), ✍️ — har birini "
-                     "o'zingiz nomlaysiz.</i>", "<i>Нажмите раздел — ✅ переносится / ⚪ нет. ⚡ — названия автоматически "
-                     "(из подписи), ✍️ — называете каждый сами.</i>"))
+    lines.append(r.L("<i>Bo'limni bosing — ✅ ko'chiriladi / ⚪ yo'q. ✍️ — bot har birini sizga yuboradi, ko'rib-eshitib "
+                     "nom berasiz. ⚡ — hammasi birdan, nomi yozuvidan.</i>", "<i>Нажмите раздел — ✅ переносится / ⚪ нет. "
+                     "✍️ — бот присылает каждый, вы смотрите и называете. ⚡ — все сразу, название из подписи.</i>"))
     rows = []
     for i, t in enumerate(sc["topics"]):
         k = sum(1 for m in t["msgs"] if f"{gid}:{m['id']}" in done)
@@ -246,8 +247,8 @@ async def _group(ctx, r: Req, gid: int, act: str = "", arg: str = ""):
     if running:
         rows.append([(r.L("⏹ Ko'chirishni to'xtatish", "⏹ Остановить перенос"), "xi:x")])
     elif new:
-        rows.append([(r.L("⚡ Ko'chirish (avtomatik nom)", "⚡ Перенести (авто-названия)"), f"xi:g:{gid}:auto")])
-        rows.append([(r.L("✍️ Birma-bir nomlab", "✍️ Называть по одному"), f"xi:g:{gid}:hand")])
+        rows.append([(r.L("✍️ Birma-bir: ko'rib, nom berib", "✍️ По одному: смотрю и называю"), f"xi:g:{gid}:hand")])
+        rows.append([(r.L("⚡ Hammasini birdan (avtomatik nom)", "⚡ Все сразу (авто-названия)"), f"xi:g:{gid}:auto")])
     if not running:
         rows.append([(r.L("🔄 Qayta o'qish", "🔄 Перечитать"), f"xi:g:{gid}:re")])
     rows.append(nav(r, "xi"))
@@ -308,19 +309,45 @@ def _start(ctx, r: Req, sc: dict, hand: bool) -> None:
         async with ui.lock(chat):
             await ui.show(ctx.bot, chat, ui.join(title("📥", h(sc["title"])), "", card(lines)), stop_kb)
 
-    async def ask_name(t: dict, m: dict, sug: str, k: int) -> tuple[str, str]:
-        """✍️ xabarni ko'rsatadi va nom kutadi -> (ok|skip|x|name, nom)."""
+    got: dict[int, bytes] = {}                           # akkaunt yuklab olgan fayl (bittasi) — CRM'ga qayta yuklanmaydi
+
+    async def grab(client, m: dict) -> bytes:
+        if m["kind"] == "text":
+            return b""
+        if m["id"] not in got:
+            got.clear()
+            got[m["id"]] = await client.download_media(m["m"], file=bytes) or b""
+        return got[m["id"]]
+
+    async def show_item(client, m: dict) -> None:
+        """✍️ shablon bo'ladigan narsaning o'zi — egasi ko'rib, eshitib nom beradi (egasi, 2026-12-09). Avval guruhdan
+        nusxa; bot ko'chira olmasa (guruhda nusxa olish yopiq va h.k.) — akkaunt yuklab oladi, bot faylning o'zini
+        yuboradi. U ham bo'lmasa — hech bo'lmasa turi va yozuvi."""
         try:
             await ctx.bot.copy_message(chat, gid, m["id"])
-        except Exception:                                # bot xabarni ko'chira olmasa — hech bo'lmasa turi va yozuvi
-            cap = " ".join((m["text"] or "").split())[:300]
-            await ctx.bot.send_message(chat, _kind_l(lang, m["kind"]) + (f": {cap}" if cap else ""), parse_mode=None)
+            return
+        except Exception as exc:
+            log.info("📥 guruhdan nusxa bo'lmadi: %s", exc)
+        try:
+            await send_raw(ctx.bot, chat, m, await grab(client, m))
+            return
+        except Exception as exc:
+            log.info("📥 faylni ko'rsatib bo'lmadi: %s", type(exc).__name__)
+        cap = " ".join((m["text"] or "").split())[:300]
+        await ctx.bot.send_message(chat, _kind_l(lang, m["kind"]) + (f": {cap}" if cap else ""), parse_mode=None)
+
+    async def ask_name(client, t: dict, m: dict, sug: str, k: int) -> tuple[str, str]:
+        """✍️ xabarni ko'rsatadi va nom kutadi -> (ok|skip|x|name, nom)."""
+        await show_item(client, m)
         fut = asyncio.get_running_loop().create_future()
         JOB["fut"] = fut
         ui.WAIT[uid] = {"act": "xiname", "data": {}, "back": f"xi:g:{gid}"}
         text = ui.join(title("✍️", L(f"NOM {k}/{len(todo)}", f"НАЗВАНИЕ {k}/{len(todo)}"), f"📁 {h(t['title'])}"), "",
-                       card([L(f"Yuqoridagi {_kind_l(lang, m['kind'])} uchun nom yozing yoki tugmani bosing.",
-                               f"Напишите название для {_kind_l(lang, m['kind'])} выше или нажмите кнопку.")]))
+                       card([L(f"👆 Yuqoridagi {_kind_l(lang, m['kind'])} — CRM'ga shu ketadi. Ko'rib, eshitib "
+                               "<b>nomini yozing</b>.", f"👆 Выше — {_kind_l(lang, m['kind'])}: это уйдёт в CRM. "
+                               "Посмотрите, послушайте и <b>напишите название</b>."),
+                             L("Yoki: ✅ taklif qilingan nom · ⏭ bu kerak emas · ⏹ to'xtatish.",
+                               "Или: ✅ предложенное название · ⏭ не нужен · ⏹ остановить.")]))
         markup = kb([(f"✅ «{sug[:30]}»", "xi:ok")], [(L("⏭ O'tkazish", "⏭ Пропустить"), "xi:skip"),
                                                     (L("⏹ To'xtatish", "⏹ Остановить"), "xi:x")])
         async with ui.lock(chat):
@@ -350,7 +377,7 @@ def _start(ctx, r: Req, sc: dict, hand: bool) -> None:
                 sug = suggest(m["kind"], m["text"], t["title"], num[(t["id"], m["id"])])
                 name = sug
                 if hand:
-                    what, val = await ask_name(t, m, sug, k)
+                    what, val = await ask_name(client, t, m, sug, k)
                     if what == "x" or JOB.get("stop"):
                         break
                     if what == "skip":
@@ -361,7 +388,7 @@ def _start(ctx, r: Req, sc: dict, hand: bool) -> None:
                 else:
                     await panel()
                 try:
-                    data = b"" if m["kind"] == "text" else await client.download_media(m["m"], file=bytes)
+                    data = await grab(client, m)
                     p = {"kind": m["kind"], "text": m["text"], "data": data or b"",
                          "mime": m["mime"] or {"voice": "audio/ogg", "round": "video/mp4", "video": "video/mp4",
                                                "photo": "image/jpeg"}.get(m["kind"], "application/octet-stream"),
@@ -418,6 +445,37 @@ def _start(ctx, r: Req, sc: dict, hand: bool) -> None:
                           kb([(L("📎 Shablonlar", "📎 Шаблоны"), "xt"), (L("👥 Guruhga", "👥 К группе"), f"xi:g:{gid}")],
                              [(L("⌂ Menyu", "⌂ Меню"), "m")]), fresh=hand)
     ui.bg(job())
+
+
+DEF_NAME = {"voice": "voice.ogg", "round": "round.mp4", "video": "video.mp4", "photo": "photo.jpg", "file": "file"}
+
+
+async def send_raw(bot, chat: int, m: dict, data: bytes) -> None:
+    """Guruhdagi xabarning o'zi — akkaunt yuklab olgan fayl bilan (bot guruhdan nusxa ola olmaganda)."""
+    from aiogram.types import BufferedInputFile
+    cap = (m["text"] or "").strip()
+    if m["kind"] == "text":
+        await bot.send_message(chat, cap[:4096], parse_mode=None)
+        return
+    if not data:
+        raise ValueError("fayl yo'q")
+    f = BufferedInputFile(data, filename=m["fname"] or DEF_NAME.get(m["kind"], "file"))
+    kw = {"caption": cap[:1024] or None, "parse_mode": None}
+    kind, mime = m["kind"], (m["mime"] or "").lower()
+    if kind == "voice" and (not mime or "ogg" in mime or "opus" in mime):
+        await bot.send_voice(chat, f, **kw)
+    elif kind == "voice":
+        await bot.send_audio(chat, f, **kw)
+    elif kind == "round":
+        await bot.send_video_note(chat, f)
+        if cap:                                          # кружок'da yozuv bo'lmaydi — undan keyin
+            await bot.send_message(chat, cap[:4096], parse_mode=None)
+    elif kind == "video":
+        await bot.send_video(chat, f, **kw)
+    elif kind == "photo":
+        await bot.send_photo(chat, f, **kw)
+    else:
+        await bot.send_document(chat, f, **kw)
 
 
 def _kind_l(lang: str, k: str) -> str:

@@ -16,7 +16,7 @@ from datetime import datetime
 
 from . import people as P
 from . import ui
-from .crm import BIN_MAX, LIST_MAX, NO_PIN, PUSH_FOLDER, CrmError
+from .crm import BIN_MAX, LIST_MAX, NO_PIN, PUSH_FOLDER, CrmError, NoChats, catalog_sections
 from .crm_push import COLD
 from .push import MIN_REPEAT
 from .timeutil import parse_date, parse_minutes, parse_number
@@ -1129,6 +1129,43 @@ KIND_ICON = {"voice": "🎤", "audio": "🎤", "round": "⭕", "video_note": "�
 TPL_PAGE = 20                                    # papka ekranida shuncha shablon tugmasi (qolgani — ◀ ▶ sahifalar)
 ROOT = "Шаблоны"                                 # CRM'dagi asosiy (papkasiz) bo'lim
 TLIST: dict[int, dict] = {}                      # kim → ochiq papka {i, folder, label, items} (tugmada — tartib raqami)
+CSEC: dict[int, list] = {}                       # kim → 📎'dagi jamoa va umumiy bo'limlar (katalogdan) [(kalit, nom, shablonlar)]
+
+
+def sec_label(r: Req, key: str, name: str) -> str:
+    """Katalog bo'limi tugmasi: 👥 FD+RD · 🌐 Umumiy · 👤 Meniki · 📁 papka."""
+    if key.startswith("team-"):
+        return "👥 " + name
+    if key == "common":
+        return "🌐 " + r.L("Umumiy", "Общие")
+    if key == "own":
+        return "👤 " + r.L("Meniki", "Мои")
+    if key == "other":
+        return "📄 " + r.L("Boshqalar", "Прочие")
+    return "📁 " + name
+
+
+async def all_sections(ctx, shared: bool = False) -> list[tuple[str, str, list[dict]]]:
+    """CRM'dagi hamma shablon (chatdagi «📎 → Шаблоны» katalogi) bo'limlarga bo'lingan; Push va Avto-dojim'ning o'z
+    papkalari yo'q. shared — faqat jamoa va umumiy («Мои» 📁 papkalarda ko'rinadi). PIN so'ramaydi."""
+    tok = NO_PIN.set(True)
+    try:
+        s = ctx.crm.session(ctx.crm_pusher.account())
+        try:
+            items, folders = await asyncio.wait_for(s.catalog(), PREVIEW_WAIT)
+        except NoChats:                                  # chat yo'q — katalog ochilmaydi: hech bo'lmasa o'z papkalari
+            items, folders = [], []
+            for key, _label in await asyncio.wait_for(_tpl_folders(ctx), PREVIEW_WAIT):
+                for t in await asyncio.wait_for(s.templates(key), PREVIEW_WAIT):
+                    items.append({**t, "scope": "own", "folder": key, "pin": False, "grade": "both", "url": "",
+                                  "ptexts": []})
+                if key:
+                    folders.append(key)
+    finally:
+        NO_PIN.reset(tok)
+    if shared:
+        items = [t for t in items if t["scope"] != "own"]
+    return catalog_sections(items, folders, skip=(PUSH_FOLDER, "DOJIM"))
 
 
 def _crm_err(r: Req, exc) -> str:
@@ -1180,25 +1217,96 @@ async def tpl_home(ctx, r: Req):
         return await _tpl_folder(ctx, r, i, *names[i], page=int(a[2]) if len(a) >= 3 and a[2].isdigit() else 0)
     if len(a) >= 2 and a[0] == "t":
         return await _tpl_card(ctx, r, int(a[1]) if a[1].isdigit() else -1, a[2] if len(a) >= 3 else "")
-    head = title("📎", r.L("SHABLONLAR", "ШАБЛОНЫ"), r.L("CRM'da — chatda 📎 → «Шаблоны» orqali yuboriladi",
-                                                         "в CRM — в чате отправляются через 📎 → «Шаблоны»"))
-    lines = [r.L("Papkani tanlang — ichidagi shablonlar ko'rinadi, yangisini o'sha yerda qo'shasiz.",
-                 "Выберите папку — увидите её шаблоны и там же добавите новый."),
-             f"📲 {_acc_line(ctx, r)} · «Мои»",
+    if len(a) >= 2 and a[0] == "c":
+        return await _tpl_cat(ctx, r, int(a[1]) if a[1].isdigit() else -1,
+                              page=int(a[2]) if len(a) >= 3 and a[2].isdigit() else 0)
+    head = title("📎", r.L("SHABLONLAR", "ШАБЛОНЫ"), r.L("CRM'dagi hamma shablon — chatda 📎 → «Шаблоны»",
+                                                         "все шаблоны CRM — в чате 📎 → «Шаблоны»"))
+    lines = [r.L("📁 — sizning papkalaringiz: ochasiz, yangi shablon qo'shasiz.",
+                 "📁 — ваши папки: открываете и добавляете новые шаблоны."),
+             r.L("👥 🌐 — jamoa va umumiy shablonlar (CRM'da hammaga ko'rinadi).",
+                 "👥 🌐 — шаблоны команды и общие (в CRM видны всем)."),
+             f"📲 {_acc_line(ctx, r)}",
              r.L("<i>Push shablonlari bu yerda emas — 📣 Push'da.</i>", "<i>Шаблоны Пуша не здесь — в 📣 Пуш.</i>")]
     tok = NO_PIN.set(True)                               # ekran PIN kutib qolmasin — kerak bo'lsa ⚙️ → 🔗 CRM → 🔐
     try:
-        folders = await asyncio.wait_for(_tpl_folders(ctx), PREVIEW_WAIT)
-    except Exception as exc:
-        return ui.join(head, "", card(lines), card([_crm_err(r, exc), r.L(*CRM_FIX)])), \
-            kb([(r.L("🔄 Qayta urinish", "🔄 Ещё раз"), "xt"), ("🔗 CRM", "xk")], nav(r))
+        got = await asyncio.gather(asyncio.wait_for(_tpl_folders(ctx), PREVIEW_WAIT), all_sections(ctx, shared=True),
+                                   return_exceptions=True)
     finally:
         NO_PIN.reset(tok)
+    folders, shared = got
+    if isinstance(folders, BaseException):
+        return ui.join(head, "", card(lines), card([_crm_err(r, folders), r.L(*CRM_FIX)])), \
+            kb([(r.L("🔄 Qayta urinish", "🔄 Ещё раз"), "xt"), ("🔗 CRM", "xk")], nav(r))
     TFOLD[r.uid] = folders
     rows = ui.grid([("📁 " + label[:28], f"xt:f:{i}") for i, (_k, label) in enumerate(folders)])
+    if isinstance(shared, BaseException):                # jamoa/umumiy olinmadi — o'z papkalari baribir ishlaydi
+        CSEC.pop(r.uid, None)
+        lines.append(r.L("⚠️ Jamoa va umumiy shablonlar olinmadi: ", "⚠️ Шаблоны команды и общие не получены: ")
+                     + _crm_err(r, shared).removeprefix("⚠️ "))
+    else:
+        CSEC[r.uid] = shared
+        rows += ui.grid([(f"{sec_label(r, key, name)[:26]} · {len(items)}", f"xt:c:{i}")
+                         for i, (key, name, items) in enumerate(shared)])
     rows.append([(r.L("➕ Yangi papka", "➕ Новая папка"), "xt:n"), (r.L("📥 Guruhdan", "📥 Из группы"), "xi")])
     rows.append(nav(r))
     return ui.join(head, "", card(lines)), kb(*rows)
+
+
+async def _tpl_cat(ctx, r: Req, i: int, note: str = "", page: int = 0, key: str | None = None):
+    """👥 🌐 jamoa yoki umumiy bo'lim (CRM katalogidan): shablonlar — tugma (bosilsa 👁; o'zgartirish huquqi bo'lsa ✏️ 🗑).
+    Yangi shablon bu yerga qo'shilmaydi — 📁 o'z papkalarida. key — bo'limni CRM'dan qaytadan olish (o'zgartirilgandan
+    keyin)."""
+    PENDING.pop(r.uid, None)
+    if key is not None:
+        try:
+            CSEC[r.uid] = await all_sections(ctx, shared=True)
+        except Exception as exc:
+            return ui.join(title("📎", r.L("SHABLONLAR", "ШАБЛОНЫ")), "", card([note]) if note else "",
+                           card([_crm_err(r, exc), r.L(*CRM_FIX)])), kb([(r.L("🔄 Qayta urinish", "🔄 Ещё раз"), "xt")], nav(r))
+        i = next((n for n, (k, _n, _i) in enumerate(CSEC[r.uid]) if k == key), -1)
+        if i < 0:
+            r.args = []
+            return await tpl_home(ctx, r)                # bo'limda shablon qolmadi
+    secs = CSEC.get(r.uid)
+    if secs is None or not 0 <= i < len(secs):
+        return r.L("⚠️ Ro'yxat eskirgan — 📎 Shablonlar'ni qaytadan oching",
+                   "⚠️ Список устарел — откройте 📎 Шаблоны заново")
+    k, name, items = secs[i]
+    label = sec_label(r, k, name)
+    TLIST[r.uid] = {"i": i, "folder": None, "cat": k, "label": label, "items": items}
+    pages = max(1, -(-len(items) // TPL_PAGE))
+    page = min(max(0, page), pages - 1)
+    rows = ui.grid([(("📌 " if t.get("pin") else "") + KIND_ICON.get(t["kind"], "📄") + " "
+                     + ((t["title"][:23] + "…") if len(t["title"]) > 24 else (t["title"] or "—")), f"xt:t:{n}")
+                    for n, t in enumerate(items) if n // TPL_PAGE == page])
+    if pages > 1:
+        rows.append(([("◀", f"xt:c:{i}:{page - 1}")] if page else [])
+                    + [(f"{page + 1}/{pages}", f"xt:c:{i}:{page}")]
+                    + ([("▶", f"xt:c:{i}:{page + 1}")] if page < pages - 1 else []))
+    rows.append(_tpl_nav(r))
+    lines = [r.L(f"Bu bo'limda <b>{len(items)}</b> ta shablon. Bosing — 👁 ko'rish.",
+                 f"В разделе шаблонов: <b>{len(items)}</b>. Нажмите — 👁 посмотреть."),
+             r.L("<i>Bu shablonlar CRM'da jamoaga yoki hammaga umumiy — yangisi bu yerga qo'shilmaydi, 📁 o'z "
+                 "papkalaringizga qo'shasiz.</i>", "<i>Эти шаблоны в CRM общие — новые сюда не добавляются, "
+                 "добавляйте в свои 📁 папки.</i>")]
+    ic, _sp, nm = label.partition(" ")
+    return ui.join(title(ic, h(nm), r.L("📎 Shablonlar", "📎 Шаблоны")), "",
+                   card([note]) if note else "", card(lines)), kb(*rows)
+
+
+async def _tpl_back(ctx, r: Req, cur: dict, note: str):
+    """Shablon o'zgartirilgan yoki o'chirilgandan keyin — o'sha papka yoki bo'lim, CRM'dan yangi holda."""
+    if cur.get("cat"):
+        return await _tpl_cat(ctx, r, cur["i"], note, key=cur["cat"])
+    return await _tpl_folder(ctx, r, cur["i"], cur["folder"], cur["label"], note)
+
+
+async def _reload(ctx, r: Req, cur: dict) -> list[dict]:
+    if cur.get("cat"):
+        CSEC[r.uid] = await all_sections(ctx, shared=True)
+        return next((items for k, _n, items in CSEC[r.uid] if k == cur["cat"]), [])
+    return await _tpl_items(ctx, cur["folder"])
 
 
 async def _tpl_items(ctx, folder: str) -> list[dict]:
@@ -1256,7 +1364,7 @@ async def _tpl_card(ctx, r: Req, j: int, act: str = "", note: str = ""):
     cur = TLIST.get(r.uid)
     if cur is None or not 0 <= j < len(cur["items"]):
         return r.L("⚠️ Ro'yxat eskirgan — papkani qaytadan oching", "⚠️ Список устарел — откройте папку заново")
-    t, i, label = cur["items"][j], cur["i"], cur["label"]
+    t, i = cur["items"][j], cur["i"]
     q = f"«{h(t['title'])}»"
     if act in ("r", "d", "dy") and not t["edit"]:
         return r.L("🔒 Bu shablon sizniki emas — faqat ko'rish mumkin", "🔒 Шаблон не ваш — только просмотр")
@@ -1267,7 +1375,7 @@ async def _tpl_card(ctx, r: Req, j: int, act: str = "", note: str = ""):
             kb([(r.L("✖️ Bekor qilish", "✖️ Отмена"), f"xt:t:{j}")])
     if act == "d":
         cur["del"] = t["id"]                             # «Ha» shu shablonni o'chiradi (ro'yxat o'zgargan bo'lsa ham)
-        return ui.join(title("🗑", r.L("O'CHIRISH", "УДАЛЕНИЕ"), f"📁 {h(label)}"), "", card([
+        return ui.join(title("🗑", r.L("O'CHIRISH", "УДАЛЕНИЕ"), h(_where(cur))), "", card([
             r.L(f"{q} CRM'dan o'chirilsinmi?", f"Удалить {q} из CRM?")])), \
             kb([(r.L("🗑 Ha, o'chirilsin", "🗑 Да, удалить"), f"xt:t:{j}:dy"), (r.L("✖️ Yo'q", "✖️ Нет"), f"xt:t:{j}")])
     if act == "dy":
@@ -1283,10 +1391,9 @@ async def _tpl_card(ctx, r: Req, j: int, act: str = "", note: str = ""):
         else:
             NO_PIN.reset(tok)
             tok = None
-            ui.view(r, f"xt:f:{i}")
+            ui.view(r, f"xt:{'c' if cur.get('cat') else 'f'}:{i}")
             mn = _mnote(r, await mirror_off(ctx, r, t["id"]))   # 👥 xodim CRM'idan ham
-            return await _tpl_folder(ctx, r, i, cur["folder"], label, r.L(f"🗑 {q} o'chirildi.", f"🗑 {q} удалён.")
-                                     + (("\n" + mn) if mn else ""))
+            return await _tpl_back(ctx, r, cur, r.L(f"🗑 {q} o'chirildi.", f"🗑 {q} удалён.") + (("\n" + mn) if mn else ""))
         finally:
             if tok is not None:
                 NO_PIN.reset(tok)
@@ -1320,9 +1427,14 @@ async def _tpl_card(ctx, r: Req, j: int, act: str = "", note: str = ""):
     if t["edit"]:
         rows.append([(r.L("✏️ Nomini o'zgartirish", "✏️ Переименовать"), f"xt:t:{j}:r"),
                      (r.L("🗑 O'chirish", "🗑 Удалить"), f"xt:t:{j}:d")])
-    rows.append([(f"‹ 📁 {label[:20]}", f"xt:f:{i}:{j // TPL_PAGE}"), (r.L("⌂ Menyu", "⌂ Меню"), "m")])
-    return ui.join(title(KIND_ICON.get(t["kind"], "📄"), h(t["title"]) or "—", f"📁 {h(label)} · 📎 "
+    rows.append([(f"‹ {_where(cur)[:22]}", f"xt:{'c' if cur.get('cat') else 'f'}:{i}:{j // TPL_PAGE}"),
+                 (r.L("⌂ Menyu", "⌂ Меню"), "m")])
+    return ui.join(title(KIND_ICON.get(t["kind"], "📄"), h(t["title"]) or "—", f"{h(_where(cur))} · 📎 "
                          + r.L("Shablonlar", "Шаблоны")), "", card([note]) if note else "", card(lines)), kb(*rows)
+
+
+def _where(cur: dict) -> str:
+    return cur["label"] if cur.get("cat") else "📁 " + cur["label"]
 
 
 async def _preview(ctx, r: Req, t: dict) -> None:
@@ -1394,12 +1506,12 @@ async def tpl_rename(ctx, r: Req, j: str = "", tid: str = ""):
         mn = _mnote(r, await mirror_rename(ctx, r, tid, name))
         note += ("\n" + mn) if mn else ""
     try:                                                 # yangi versiya va nom — CRM'dan qaytadan
-        cur["items"] = await _tpl_items(ctx, cur["folder"])
+        cur["items"] = await _reload(ctx, r, cur)
     except Exception:
         pass
     k = next((x for x, it in enumerate(cur["items"]) if it["id"] == tid), None)
     if k is None:
-        return await _tpl_folder(ctx, r, cur["i"], cur["folder"], cur["label"], note)
+        return await _tpl_back(ctx, r, cur, note)
     return await _tpl_card(ctx, r, k, note=note)
 
 

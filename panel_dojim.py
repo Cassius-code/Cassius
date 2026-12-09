@@ -11,8 +11,8 @@ from datetime import datetime
 from . import ui
 from .crm import NO_PIN
 from .crm_dojim import FOLDER, MIN_TRIG, hit, norm, parse_delay
-from .panel_crm import (CRM_FIX, KIND_ICON, PREVIEW_WAIT, _acc_line, _crm_err, _ready, _tpl_folders, _tpl_items,
-                        _tpl_kind)
+from .panel_crm import (CRM_FIX, KIND_ICON, PREVIEW_WAIT, TPL_PAGE, _acc_line, _crm_err, _ready, _tpl_kind,
+                        all_sections, sec_label)
 from .ui import Req, card, h, kb, nav, on_input, screen, title
 
 log = logging.getLogger("panel_dojim")
@@ -68,8 +68,10 @@ async def dojim_home(ctx, r: Req):
         return _ask_trig(r, 0)
     if len(a) >= 2 and a[0] == "r" and a[1].isdigit():
         return await _card(ctx, r, int(a[1]), a[2] if len(a) >= 3 else "")
-    if len(a) >= 3 and a[0] in ("pf", "pt") and a[1].isdigit() and a[2].isdigit():
-        return await (_pick_items if a[0] == "pf" else _picked)(ctx, r, int(a[1]), int(a[2]))
+    if len(a) >= 3 and a[0] == "pf" and a[1].isdigit() and a[2].isdigit():
+        return await _pick_items(ctx, r, int(a[1]), int(a[2]), int(a[3]) if len(a) >= 4 and a[3].isdigit() else 0)
+    if len(a) >= 3 and a[0] == "pt" and a[1].isdigit() and a[2].isdigit():
+        return await _picked(ctx, r, int(a[1]), int(a[2]))
     if len(a) >= 3 and a[0] in ("q1", "q2") and a[1].isdigit():
         return await (delay1_in if a[0] == "q1" else delay2_in)(ctx, r, a[1], a[2])
     ui.view(r, "xd")
@@ -326,45 +328,52 @@ async def delay2_in(ctx, r: Req, rid: str = "0", raw: str | None = None):
                        else r.L("✅ Vaqt saqlandi", "✅ Время сохранено"))
 
 
-# ───────────────────────── 📎 shablon tanlash (📎 Shablonlar'dagi papkalardan)
+# ───────────────────────── 📎 shablon tanlash (CRM'dagi hamma shablon: 👤 meniki, 👥 jamoa, 🌐 umumiy, 📁 papkalar)
 async def _pick_folders(ctx, r: Req, rid: int):
-    tok = NO_PIN.set(True)
     try:
-        folders = await asyncio.wait_for(_tpl_folders(ctx), PREVIEW_WAIT)
+        secs = await all_sections(ctx)
     except Exception as exc:
         return ui.join(title("📎", r.L("SHABLON", "ШАБЛОН")), "", card([_crm_err(r, exc), r.L(*CRM_FIX)])), \
             kb([(r.L("🔄 Qayta urinish", "🔄 Ещё раз"), f"xd:r:{rid}:p")], nav(r, f"xd:r:{rid}"))
-    finally:
-        NO_PIN.reset(tok)
-    folders = [f for f in folders if f[0].upper() != FOLDER]
-    PICK[r.uid] = {"rid": rid, "folders": folders}
+    chains = sum(1 for _k, _n, items in secs for t in items if t["kind"] == "chain")
+    secs = [(k, n, [t for t in items if t["kind"] != "chain"]) for k, n, items in secs]
+    secs = [x for x in secs if x[2]]
+    PICK[r.uid] = {"rid": rid, "secs": secs}
     ui.view(r, f"xd:r:{rid}:p")
-    rows = ui.grid([("📁 " + label[:28], f"xd:pf:{rid}:{i}") for i, (_k, label) in enumerate(folders)])
+    rows = ui.grid([(f"{sec_label(r, k, n)[:26]} · {len(items)}", f"xd:pf:{rid}:{i}")
+                    for i, (k, n, items) in enumerate(secs)])
     rows.append([(r.L("✖️ Bekor qilish", "✖️ Отмена"), f"xd:r:{rid}")])
-    return ui.join(title("📎", r.L("QAYSI SHABLON", "КАКОЙ ШАБЛОН"), r.L("3-qadam · papkani tanlang",
-                                                                      "шаг 3 · выберите папку")), "", card([
-        r.L("Matningizdan keyin qaysi shablon ketsin? Papkani tanlang.",
-            "Какой шаблон отправить после вашего текста? Выберите папку.")])), kb(*rows)
+    lines = [r.L("Matningizdan keyin qaysi shablon ketsin? Bo'limni tanlang — CRM'dagi hamma shablon shu yerda: "
+                 "👤 sizniki, 👥 jamoaniki, 🌐 umumiy, 📁 papkalar.",
+                 "Какой шаблон отправить после вашего текста? Выберите раздел — здесь все шаблоны CRM: "
+                 "👤 ваши, 👥 команды, 🌐 общие, 📁 папки.") if secs else
+             r.L("CRM'da shablon topilmadi — 📎 Shablonlar'da qo'shing.", "В CRM нет шаблонов — добавьте в 📎 Шаблоны.")]
+    if chains:
+        lines.append(r.L(f"<i>⛓ Zanjirlar ({chains}) bu yerda yo'q — bot ular qachon tugashini bilmaydi.</i>",
+                         f"<i>⛓ Цепочек ({chains}) здесь нет — бот не знает, когда они закончатся.</i>"))
+    return ui.join(title("📎", r.L("QAYSI SHABLON", "КАКОЙ ШАБЛОН"), r.L("3-qadam · bo'limni tanlang",
+                                                                      "шаг 3 · выберите раздел")), "", card(lines)), \
+        kb(*rows)
 
 
-async def _pick_items(ctx, r: Req, rid: int, i: int):
+async def _pick_items(ctx, r: Req, rid: int, i: int, page: int = 0):
     p = PICK.get(r.uid)
-    if p is None or p["rid"] != rid or not 0 <= i < len(p["folders"]):
+    if p is None or p["rid"] != rid or not 0 <= i < len(p["secs"]):
         return await _pick_folders(ctx, r, rid)
-    key, label = p["folders"][i]
-    try:
-        items = [t for t in await _tpl_items(ctx, key) if t["kind"] != "chain"]
-    except Exception as exc:
-        return ui.join(title("📁", h(label)), "", card([_crm_err(r, exc), r.L(*CRM_FIX)])), \
-            kb([(r.L("🔄 Qayta urinish", "🔄 Ещё раз"), f"xd:pf:{rid}:{i}")], nav(r, f"xd:r:{rid}:p"))
-    p.update(items=items, label=label)
-    rows = [[(KIND_ICON.get(t["kind"], "📄") + " " + (t["title"][:30] or "—"), f"xd:pt:{rid}:{j}")]
-            for j, t in enumerate(items[:40])]
-    rows.append([(r.L("‹ Papkalar", "‹ Папки"), f"xd:r:{rid}:p"), (r.L("✖️ Bekor qilish", "✖️ Отмена"), f"xd:r:{rid}")])
-    return ui.join(title("📁", h(label), r.L("shablonni tanlang", "выберите шаблон")), "", card([
-        r.L(f"Shablonlar: {len(items)}" + (" (birinchi 40 tasi)" if len(items) > 40 else ""),
-            f"Шаблонов: {len(items)}" + (" (первые 40)" if len(items) > 40 else ""))
-        if items else r.L("Bu papka bo'sh — boshqasini tanlang.", "Папка пустая — выберите другую.")])), kb(*rows)
+    k, n, items = p["secs"][i]
+    p.update(items=items)
+    pages = max(1, -(-len(items) // TPL_PAGE))
+    page = min(max(0, page), pages - 1)
+    rows = [[(("📌 " if t.get("pin") else "") + KIND_ICON.get(t["kind"], "📄") + " " + (t["title"][:30] or "—"),
+              f"xd:pt:{rid}:{j}")] for j, t in enumerate(items) if j // TPL_PAGE == page]
+    if pages > 1:
+        rows.append(([("◀", f"xd:pf:{rid}:{i}:{page - 1}")] if page else [])
+                    + [(f"{page + 1}/{pages}", f"xd:pf:{rid}:{i}:{page}")]
+                    + ([("▶", f"xd:pf:{rid}:{i}:{page + 1}")] if page < pages - 1 else []))
+    rows.append([(r.L("‹ Bo'limlar", "‹ Разделы"), f"xd:r:{rid}:p"), (r.L("✖️ Bekor qilish", "✖️ Отмена"), f"xd:r:{rid}")])
+    ic, _sp, nm = sec_label(r, k, n).partition(" ")
+    return ui.join(title(ic, h(nm), r.L("shablonni tanlang", "выберите шаблон")), "", card([
+        r.L(f"Shablonlar: {len(items)}", f"Шаблонов: {len(items)}")])), kb(*rows)
 
 
 async def _picked(ctx, r: Req, rid: int, j: int):
