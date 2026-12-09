@@ -2,13 +2,18 @@
 
 Bitta bot: zaderjka nazorati, stavka, «доброе утро», tanaffus, jarimalar, kassa va haftalik oyliklar, Push, hisobotlar.
 
-## Hozirgi ko'rinish — faqat 📣 Push (2026-12-08)
+## Hozirgi ko'rinish — 📣 Push va 📎 Shablonlar (2026-12-09)
 
 Egasi: «bu yerda xodimlar yo'q, biz bormiz. Biz o'zimizga o'zimiz xo'jayinmiz. Asosiy akk degan gap kerak emas».
+«Har bir bo'lim alohida bo'lsin: Push'ga aloqasi bor narsalar Push bo'limida, shablonga aloqasi bor narsalar shablon
+bo'limida» (2026-12-09).
 
-- **◆ Bosh menyu:** 📣 Push, ⚙️ Sozlamalar, 🌐 til, 🔒 Qulflash. Tepada — hozirgi Push, ketayotgani (jonli son) yoki
-  oxirgi natija va CRM akkaunti.
-- **⚙️ Sozlamalar:** 📲 Akkauntlar (Telegram akkauntlarini ulash; Push qaysi biri orqali — 📣 Push → ⚙️ → 📲),
+- **◆ Bosh menyu:** 📣 Push, 📎 Shablonlar, ⚙️ Sozlamalar, 🌐 til, 🔒 Qulflash. Tepada — hozirgi Push, ketayotgani
+  (jonli son) yoki oxirgi natija va CRM akkaunti.
+- **📣 Push** — faqat Push: 🌅/☀️/🌙, ➕ Yangi Push, 📚 Push'lar, 🏷 Statuslar, 🧾 Natija, ⚙️ Push sozlamalari.
+- **📎 Shablonlar** — CRM'dagi oddiy shablonlar (pastda, «📎 Shablonlar» bo'limi).
+- **⚙️ Sozlamalar:** 🔗 CRM (CRM boti, akkaunt, 🔐 kirishni tekshirish — 📣 Push ham, 📎 Shablonlar ham shu orqali),
+  📲 Akkauntlar (Telegram akkauntlarini ulash; CRM qaysi biri orqali — ⚙️ → 🔗 CRM → 📲 Akkaunt),
   🤝 Sheriklar (hammamiz 👑 xo'jayin: yangi sherik — kontakt, @username yoki ID, daraja so'ralmaydi; eski darajasi
   qolgan bo'lsa — «👑 xo'jayin qilish»), 💾 Zaxira nusxa, ⛔ Botni to'xtatish.
 - **Yashirilgan** (kodi va ma'lumoti o'chmagan, kerak bo'lsa qaytariladi): 🚨 Nazorat, 💵 Kassa, 👥 Xodimlar,
@@ -397,8 +402,8 @@ Eng yaxshi vaqt — kechasi, ish vaqtidan tashqari.
 8. Xodimlarga ayting: yangi botda **Start** ni bossin (oylik so'rash uchun).
 
 > `ADMIN_IDS` dagi odamlar «ega» hisoblanadi va hamma narsani ko'radi, sizning daromadingizni ham.
-> Boshqa adminlarni bot ichidan qo'shing: ⚙️ → 👮 Adminlar → ➕ → kontakt / @username / ID → darajani bosing:
-> 👑 Ega · 🛠 To'liq · 👁 Faqat ko'radi · 💵 Faqat zp (bir bosishda).
+> Sheriklarni bot ichidan qo'shing: ⚙️ → 🤝 Sheriklar → ➕ Sherik qo'shish → kontakt / @username / ID — darhol
+> 👑 xo'jayin (daraja so'ralmaydi; egasi, 2026-12-08: «biz o'zimizga o'zimiz xo'jayinmiz»).
 
 ## Egalikni yo'qotmaslik
 
@@ -410,17 +415,17 @@ Eng yaxshi vaqt — kechasi, ish vaqtidan tashqari.
   (kassa va zp tarixi o'sha yerda qoladi). Bot uni hali tanimasa — u botga /start bosishi bilan ega bo'ladi, sizga
   «🔐 @… botga kirdi — 👑 Ega» xabari keladi. Eski akkaunt yozuvdan uziladi; adminlarda bo'lsa — «🗑 Eski akkauntni
   adminlikdan olib tashlash» tugmasi chiqadi.
-- **Yoki ⚙️ → 👮 Adminlar → ➕:** kontakt (📎 → Kontakt), @username yoki ID → **👑 Ega**. Bot @username ni hali
-  tanimasa ham bo'ladi: daraja saqlanadi va u botga /start bosishi bilan beriladi (7 kun ichida; ro'yxatda «⏳ @… —
+- **Yoki ⚙️ → 🤝 Sheriklar → ➕ Sherik qo'shish:** kontakt (📎 → Kontakt), @username yoki ID — darhol **👑 xo'jayin**.
+  Bot @username ni hali tanimasa ham bo'ladi: daraja saqlanadi va u botga /start bosishi bilan beriladi (7 kun ichida; ro'yxatda «⏳ @… —
   botga /start bosishi kutilmoqda», ✖️ — bekor qilish).
-- **Yo'qolgan ega akkauntini olib tashlash:** ⚙️ → 👮 Adminlar → eski akkaunt → 🗑. Ro'yxatda «Railway» deb turgan bo'lsa —
+- **Yo'qolgan ega akkauntini olib tashlash:** ⚙️ → 🤝 Sheriklar → eski akkaunt → 🗑. Ro'yxatda «Railway» deb turgan bo'lsa —
   u Railway → Variables → `ADMIN_IDS` dan olib tashlanadi (ma'lumot o'chmaydi).
 - **🔒 Begona akkaunt (xavfsizlik).** Bot tanimaydigan akkaunt /start bossa yoki nima yozsa ham — faqat
   «Бот сейчас не работает.» (tugmasiz; ID ham, «Запросить доступ» ham yo'q). Shu chatga 🔒 qulf kodini (yoki 🔐 tiklash
   kodini) yozsangiz — o'sha akkaunt 👑 ega bo'ladi va panel ochiladi; kod xabari darhol o'chadi, boshqa egalarga
   «🔐 Yangi 👑 ega … kirdi» xabari boradi. Noto'g'ri kod: bir akkauntga kuniga 5 ta, hammaga 20 ta urinish
   (/start kabi buyruqlar sanalmaydi).
-- **🔐 Tiklash kodi:** ⚙️ → 👮 Adminlar → 🔐 Tiklash kodi → kamida 8 belgili kod yozing va qog'ozga yozib qo'ying.
+- **🔐 Tiklash kodi:** ⚙️ → 🤝 Sheriklar → 🔐 Tiklash kodi → kamida 8 belgili kod yozing va qog'ozga yozib qo'ying.
   Akkauntingiz yo'qolsa — yangi akkauntdan botga shu kodni (yoki `/ega KOD`) yozasiz va ega bo'lasiz. Kod bir marta
   ishlaydi.
 - Akkaunt o'g'irlangan bo'lsa: Railway → `ADMIN_IDS` dan eski ID ni olib tashlang (ma'lumot o'chmaydi).
@@ -459,16 +464,20 @@ CRM'ning o'z avto Push'i ishlamayapti — Push'ni bot CRM orqali qiladi (egasi, 
 turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sherik ham botdan to'liq foydalanadi (⚙️ →
 🤝 Sheriklar orqali qo'shiladi, 👑 xo'jayin) — hammasi bitta CRM akkaunti orqali.
 
-1. **⚙️ Sozlamalar** — eski Push sozlamalarining o'zi: 🔢 bir martada nechta (0 — hammasiga), ⚡ tezlik, ⏱ bo'lib
+**🔗 CRM ulanishi — ⚙️ Sozlamalar → 🔗 CRM** (📣 Push ham, 📎 Shablonlar ham shu orqali; ulanmagan bo'lsa 📣 Push'da
+«🔗 CRM ulash» tugmasi chiqadi):
+- **🤖 CRM boti** — CRM ochiladigan botning username'i (`crm_bot`).
+- **📲 Akkaunt** — bitta (egasi: «bitta akkount ulanadi va unda crm boladi tamom»): CRM shu akkauntda ochiladi, Push
+  va shablonlar shu akkaunt orqali ketadi. Tanlov — botga ulangan akkauntlar (⚙️ → 📲 Akkauntlar). Hali
+  tanlanmagan bo'lsa — oldin yoqilgan birinchi akkaunt olinadi.
+- **🔐 Kirishni tekshirish** — CRM'ga kirib ko'radi: «PUSH» papkasidagi shablonlar, chatlar va lid statuslari soni.
+  Yangi qurilmaga CRM PIN so'rasa — bot shu chatda so'raydi (xabar darhol o'chadi, PIN saqlanmaydi), qurilma
+  kaliti `crm_key:<akkaunt>`. Ekranlar (🏷, ☀️ hisob, 📎) PIN kutmaydi: CRM'ga kirib bo'lmasa — sababi,
+  «🔄 Qayta urinish» va «🔗 CRM» tugmasi.
+
+1. **⚙️ Push sozlamalari** — eski Push sozlamalarining o'zi: 🔢 bir martada nechta (0 — hammasiga), ⚡ tezlik, ⏱ bo'lib
    yuborish, ⏳ jim turgan, 🔁 takror (kamida 3 soat), 🗓 davr (7 / 14 / 30 / 60 kun, hammasi yoki 📆 sana oralig'i),
-   📅 baza sanasi. CRM ulanishi ham shu yerda:
-   - **🤖 CRM boti** — CRM ochiladigan botning username'i (`crm_bot`).
-   - **📲 Akkaunt** — bitta (egasi: «bitta akkount ulanadi va unda crm boladi tamom»): CRM shu akkauntda ochiladi, Push
-     va shablonlar shu akkaunt orqali ketadi. Tanlov — botga ulangan akkauntlar (⚙️ → 📲 Akkauntlar). Hali
-     tanlanmagan bo'lsa — oldin yoqilgan birinchi akkaunt olinadi.
-   - **🔐 Kirishni tekshirish** — CRM'ga kirib ko'radi: «PUSH» papkasidagi shablonlar, chatlar va lid statuslari soni.
-     Yangi qurilmaga CRM PIN so'rasa — bot shu chatda so'raydi (xabar darhol o'chadi, PIN saqlanmaydi), qurilma
-     kaliti `crm_key:<akkaunt>`.
+   📅 baza sanasi.
 2. **🏷 Statuslar** — CRM'dagi lid statuslari tugma bo'lib turadi (ro'yxat CRM'ning o'zidan). Push faqat belgilangan
    (✅) statusdagi lidlarga ketadi; hech biri belgilanmasa — hammasiga (egasi: «lid statuslarini tanlab chiqaman qolda
    knopka bosib»).
@@ -488,10 +497,6 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
    - 🗓 davr va 📅 baza — oxirgi yozishma vaqti bo'yicha.
 
    Tartib — eski Push'dagidek: oxirgi yozishmasi eng yangisidan eskisiga. ⏹ — to'xtatish; 🧾 Natija — oxirgi 10 ta.
-5. **📎 Shablon qo'shish** — oddiy shablon (Push emas; CRM'da «Мои» — faqat 📲 CRM akkaunti ko'radi): papkani tanlang
-   yoki «✏️ Yangi papka» nomini yozing (40 belgigacha; CRM'da yo'q bo'lsa bot ochadi; «PUSH» — mumkin emas) → video,
-   ovoz, кружок, rasm, fayl yoki matn yuboring yoki pereslat qiling → nomini yozing — shu nom bilan qo'shiladi va bot
-   keyingisini kutadi. «✅ Tayyor» — tugatish.
 
 - **Matn tarjima qilinmaydi** (egasi: «man nima yuborsam nima bolishidan qattiy nazar shu tilda ketishi kerak»):
   shablonning ikkala tili (`text_ru`, `text_uz`) — aynan siz yozgan matn, shuning uchun lid tili adashib o'zgartirilgan
@@ -507,6 +512,23 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
 - **300 nima:** CRM chatlar ro'yxatini bitta so'rovda eng ko'pi 300 ta (eng yangilari) qilib beradi. Bot har statusni
   alohida so'raydi — status tanlansa, har statusdan 300 tagacha. Ro'yxat 300 ga yetsa — tasdiqlashda va natijada
   ogohlantiradi (undan eskilari ko'rinmadi); yetmasa — hech narsa demaydi.
+
+## 📎 Shablonlar (alohida bo'lim)
+
+Bosh menyudagi **📎 Shablonlar** — CRM'dagi oddiy shablonlar: chatda 📎 → «Шаблоны» orqali yuboriladi (egasi,
+2026-12-09: «shablon qo'shish tushunarsiz va g'alati — to'g'rila»). Push shablonlari bu yerda yo'q — ular 📣 Push'da
+(CRM'dagi «PUSH» papkasi bu ro'yxatda ko'rinmaydi). Shablon CRM'da «Мои» bo'limiga qo'shiladi — 📲 CRM akkaunti ko'radi.
+
+1. **Papkalar** — «📁 Шаблоны» (asosiy, papkasiz) va CRM'dagi papkalar; **➕ Yangi papka** — nomini yozasiz (40
+   belgigacha, «PUSH» — mumkin emas), bot uni CRM'da darhol ochadi (bor bo'lsa — ikkinchisi ochilmaydi).
+2. **📁 Papka** — ichidagi shablonlar ro'yxati (🎤 / ⭕ / 🎬 / 🖼 / 📄 / ✏️ belgisi va nomi; 30 tadan ko'p bo'lsa —
+   «… yana N ta»). Shu ekranda yangi shablon kutiladi:
+   - 🎤 ovozli, ⭕ кружок, 🎬 video, 🖼 rasm, 📄 fayl (20 MB gacha) yoki ✏️ matn yuborasiz yoki pereslat qilasiz
+     (media ostidagi yozuv ham shablonga qo'shiladi; matn bo'lsa — o'zi ko'rinadi);
+   - bot «✅ Qabul qilindi» deydi va **nomini** so'raydi (80 belgigacha); «✖️ Bekor qilish» — papkaga qaytish;
+   - nom yozilgach panelda «⏳ … CRM'ga qo'shilmoqda…», keyin **natija shu ekranning o'zida**: «✅ «nom» qo'shildi» va
+     yangilangan ro'yxat (alohida xabar kelmaydi). Bot darhol keyingisini kutadi. Qo'shilmasa — CRM'ning o'z sababi.
+   - CRM кружок'ni qabul qilmasa — oddiy video bo'lib qo'shiladi (ekranda aytiladi). Matn tarjima qilinmaydi.
 
 ## Buyruqlar
 
@@ -530,7 +552,7 @@ Bot guruhda xabarlarni ko'rishi uchun uni guruhda admin qiling.
 
 ## 🔒 Panel qulfi
 
-- Kod: ⚙️ Sozlamalar → 👮 Adminlar → 🔒 Qulf kodi (4–32 belgi, hamma ega akkauntlari uchun bitta). Bazada faqat
+- Kod: ⚙️ Sozlamalar → 🤝 Sheriklar → 🔒 Qulf kodi (4–32 belgi, hamma ega akkauntlari uchun bitta). Bazada faqat
   shifrlangan izi saqlanadi.
 - Bosh menyuda «🔒 Qulflash» — faqat shu akkauntdagi panel yopiladi; ikkinchi ega akkaunti ishlayveradi. Bot o'z ishini
   davom ettiradi (zaderjka, jarima, Push, «Проёб»).
@@ -540,7 +562,7 @@ Bot guruhda xabarlarni ko'rishi uchun uni guruhda admin qiling.
 - Kodni unutsangiz: ikkinchi (ochiq) akkauntdan 🔒 Qulf kodini almashtiring. Ikkalasi ham qulflangan bo'lsa — bot
   kodida bir martalik ochish bor (`lock.FORCE_UNLOCK`, 2026-11-05 da ishlatildi): yangi versiya ishga tushganda
   hamma qulf ochiladi, eski kod o'chadi, sizga «🔓 Qulf ochildi», qulf paytidagi xabarlar va panel keladi. Yangi
-  kodni o'zingiz qo'yasiz (⚙️ → 👮 Adminlar → 🔒 Qulf kodi yoki «🔒 Qulflash» bosilganda bot o'zi so'raydi).
+  kodni o'zingiz qo'yasiz (⚙️ → 🤝 Sheriklar → 🔒 Qulf kodi yoki «🔒 Qulflash» bosilganda bot o'zi so'raydi).
 
 ## 🫀 Bot tirikligi
 

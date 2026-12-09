@@ -66,11 +66,16 @@ async def settings(ctx, r: Req):
     db = ctx.db
     accs = db.all("SELECT * FROM accounts ORDER BY id")
     us = set(ctx.cfg.owner_ids) | {a["user_id"] for a in P.admins(db)}
-    lines = [f"⏯ {r.L('Bot', 'Бот')} — {onoff(r, db.flag('bot_enabled'))}",
-             f"📲 {r.L('Akkauntlar', 'Аккаунты')} — <b>{len(accs)}</b>",
-             f"🤝 {r.L('Sheriklar', 'Партнёры')} — <b>{len(us)}</b>"]
-    btn = [(r.L("📲 Akkauntlar", "📲 Аккаунты"), "sa"), (r.L("🤝 Sheriklar", "🤝 Партнёры"), "sd"),
-           (r.L("💾 Zaxira nusxa", "💾 Резервная копия"), "sb")]
+    lines = [f"⏯ {r.L('Bot', 'Бот')} — {onoff(r, db.flag('bot_enabled'))}"]
+    btn = []
+    if getattr(ctx, "crm_pusher", None) is not None:      # 🔗 CRM ulanishi: 📣 Push ham, 📎 Shablonlar ham shu orqali
+        from .panel_crm import crm_line
+        lines.append(f"🔗 CRM — {crm_line(ctx, r)}")
+        btn.append(("🔗 CRM", "xk"))
+    lines += [f"📲 {r.L('Akkauntlar', 'Аккаунты')} — <b>{len(accs)}</b>",
+              f"🤝 {r.L('Sheriklar', 'Партнёры')} — <b>{len(us)}</b>"]
+    btn += [(r.L("📲 Akkauntlar", "📲 Аккаунты"), "sa"), (r.L("🤝 Sheriklar", "🤝 Партнёры"), "sd"),
+            (r.L("💾 Zaxira nusxa", "💾 Резервная копия"), "sb")]
     rows = grid(btn)
     rows.append([((r.L("⛔ Botni to'xtatish", "⛔ Остановить бота") if db.flag("bot_enabled") else
                    r.L("▶️ Botni yoqish", "▶️ Включить бота")), "so")])
@@ -705,10 +710,10 @@ async def accounts(ctx, r: Req):
     rows.append([(r.L("➕ Akkaunt qo'shish", "➕ Добавить аккаунт"), "sml:push")])
     rows.append(nav(r, "s"))
     return ui.join(title("📲", r.L("AKKAUNTLAR", "АККАУНТЫ")), "", card(
-        [r.L("📣 Push shu akkauntlardan biri orqali ketadi (CRM o'sha akkauntda ochiladi). Qaysi biri — "
-             "📣 Push → ⚙️ → 📲 Akkaunt.",
-             "📣 Пуш идёт через один из этих аккаунтов (CRM открывается в нём). Какой — "
-             "📣 Пуш → ⚙️ → 📲 Аккаунт.")])), kb(*rows)
+        [r.L("📣 Push va 📎 Shablonlar shu akkauntlardan biri orqali ishlaydi (CRM o'sha akkauntda ochiladi). "
+             "Qaysi biri — ⚙️ Sozlamalar → 🔗 CRM → 📲 Akkaunt.",
+             "📣 Пуш и 📎 Шаблоны работают через один из этих аккаунтов (CRM открывается в нём). Какой — "
+             "⚙️ Настройки → 🔗 CRM → 📲 Аккаунт.")])), kb(*rows)
 
 
 async def account_card(ctx, r: Req):

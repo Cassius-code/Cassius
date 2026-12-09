@@ -381,7 +381,7 @@ class CrmHub:
     def session(self, acc_id: int, ask_pin=None) -> CrmSession:
         bot = self.bot_username()
         if not bot:
-            raise CrmError("CRM boti ko'rsatilmagan — 📣 Push → ⚙️ Sozlamalar → 🤖 CRM boti")
+            raise CrmError("CRM boti ko'rsatilmagan — ⚙️ Sozlamalar → 🔗 CRM → 🤖 CRM boti")
         client = self.client_of(acc_id)
         if client is None:
             raise CrmError("akkaunt ulanmagan")

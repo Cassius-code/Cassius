@@ -1,7 +1,9 @@
 """📣 Push paneli — CRM orqali (egasi, 2026-12-08). Push xabari — CRM'dagi alohida «PUSH» papkasidagi shablon (video,
 ovoz, кружок, rasm, fayl yoki matn — egasi botga yuboradi, bot CRM'ga qo'shadi). Kimga — eski Push qoidalari: lid
 qachon yozgani (🌅 / ☀️ / 🌙, davr, baza, jim turish, takror), 🏷 lid statuslari tugma bilan. Akkaunt — bitta.
-📎 — oddiy shablon tanlangan papkaga («Мои»). Lidlarning xabarlari o'qilmaydi."""
+Har bo'lim alohida (egasi, 2026-12-09): 📣 Push — faqat Push; 📎 Shablonlar — bosh menyuda, o'z bo'limi (oddiy
+shablonlar, «Мои»); 🔗 CRM ulanishi (bot, akkaunt, kirishni tekshirish) — ⚙️ Sozlamalarda. Lidlarning xabarlari
+o'qilmaydi."""
 from __future__ import annotations
 
 import asyncio
@@ -45,6 +47,10 @@ TFOLD: dict[int, list] = {}                      # kim → ekrandagi papkalar (t
 _PIN_LOCK: dict[int, asyncio.Lock] = {}          # bir vaqtda faqat bitta PIN so'raladi
 _TLOCK = asyncio.Lock()                          # shablonlar navbat bilan (yangi papka ikki marta ochilmasin)
 FOLDER_MAX = 40                                  # CRM'da papka nomi shuncha belgigacha
+# 🔗 CRM ulanishi ⚙️ Sozlamalarda; 📣 Push ichida ham «⚙️ Sozlamalar» bor (Push'niki) — yo'l ⌂ Menyu'dan yoziladi
+CRM_FIX = ("CRM'ga kirib bo'lmasa: ⌂ Menyu → ⚙️ Sozlamalar → 🔗 CRM → «🔐 Kirishni tekshirish» (PIN so'ralsa — shu "
+           "chatga yozasiz).", "Если не входит в CRM: ⌂ Меню → ⚙️ Настройки → 🔗 CRM → «🔐 Проверить вход» (если "
+           "спросит PIN — напишете сюда).")
 
 
 def _kind(r: Req, k: str) -> str:
@@ -74,7 +80,13 @@ def _acc_line(ctx, r: Req) -> str:
         if a == acc:
             name = name.removeprefix("📲 ")
             return f"{'🟢' if online else '🔴'} {h(name)}" + ("" if online else r.L(" — ulanmagan", " — не подключён"))
-    return r.L("⚠️ tanlanmagan — ⚙️ → 📲 Akkaunt", "⚠️ не выбран — ⚙️ → 📲 Аккаунт")
+    return r.L("⚠️ tanlanmagan — ⚙️ Sozlamalar → 🔗 CRM → 📲 Akkaunt", "⚠️ не выбран — ⚙️ Настройки → 🔗 CRM → 📲 Аккаунт")
+
+
+def crm_line(ctx, r: Req) -> str:
+    """⚙️ Sozlamalar uchun bitta qator — 🔗 CRM: akkaunt va bot (faqat bazadan, CRM'ga so'rov yo'q)."""
+    bot = ctx.db.get("crm_bot")
+    return _acc_line(ctx, r) + " · " + (f"@{h(bot)}" if bot else r.L("⚠️ CRM boti ko'rsatilmagan", "⚠️ бот CRM не указан"))
 
 
 def _push_label(r: Req, p) -> str:
@@ -95,8 +107,8 @@ def menu_lines(ctx, r: Req) -> list[str]:
             out.append("🧾 " + _run_line(ctx, r, last).split("\n")[0])
     out.append(f"📲 {r.L('Akkaunt', 'Аккаунт')} — {_acc_line(ctx, r)}")
     if not ctx.db.get("crm_bot"):
-        out.append(r.L("⚠️ CRM boti ko'rsatilmagan — 📣 Push → ⚙️ → 🤖 CRM boti",
-                       "⚠️ Бот CRM не указан — 📣 Пуш → ⚙️ → 🤖 Бот CRM"))
+        out.append(r.L("⚠️ CRM boti ko'rsatilmagan — ⚙️ Sozlamalar → 🔗 CRM",
+                       "⚠️ Бот CRM не указан — ⚙️ Настройки → 🔗 CRM"))
     return out
 
 
@@ -130,11 +142,12 @@ def _speed_text(ctx, r: Req) -> str:
 def _ready(ctx, r: Req) -> str | None:
     """CRM bilan ishlashdan oldin: bot va akkaunt bormi (bo'lmasa — nima qilish kerak)."""
     if not ctx.db.get("crm_bot"):
-        return r.L("⚠️ Avval ⚙️ Sozlamalar → «🤖 CRM boti»ni yozing", "⚠️ Сначала ⚙️ Настройки → «🤖 Бот CRM»")
+        return r.L("⚠️ Avval CRM botini yozing: ⌂ Menyu → ⚙️ Sozlamalar → 🔗 CRM → «🤖 CRM boti»",
+                   "⚠️ Сначала укажите бот CRM: ⌂ Меню → ⚙️ Настройки → 🔗 CRM → «🤖 Бот CRM»")
     acc = ctx.crm_pusher.account()
     if not any(a == acc and online for a, _n, online in _accounts(ctx, r)):
-        return r.L("⚠️ CRM akkaunti ulanmagan — ⚙️ Sozlamalar → «📲 Akkaunt»",
-                   "⚠️ Аккаунт CRM не подключён — ⚙️ Настройки → «📲 Аккаунт»")
+        return r.L("⚠️ CRM akkaunti ulanmagan: ⌂ Menyu → ⚙️ Sozlamalar → 🔗 CRM → «📲 Akkaunt»",
+                   "⚠️ Аккаунт CRM не подключён: ⌂ Меню → ⚙️ Настройки → 🔗 CRM → «📲 Аккаунт»")
     return None
 
 
@@ -202,9 +215,10 @@ async def home(ctx, r: Req):
              f"🔢 {r.L('Bir martada', 'За раз')} — <b>{n or r.L('hammasiga', 'всем')}</b> · ⚡ {_speed_text(ctx, r)}"
              + (f" · ⏱ {_drip_text(ctx, r)}" if ctx.pusher.drip()[0] else ""),
              f"📲 {_acc_line(ctx, r)}"]
-    if not db.get("crm_bot"):
-        rules.append(r.L("⚠️ CRM boti ko'rsatilmagan — ⚙️ Sozlamalar → «🤖 CRM boti»",
-                         "⚠️ Бот CRM не указан — ⚙️ Настройки → «🤖 Бот CRM»"))
+    need = _ready(ctx, r)                                  # CRM ulanmagan — «🔗 CRM» tugmasi shu yerda ham
+    if need and not db.get("crm_bot"):
+        rules.append(r.L("⚠️ CRM boti ko'rsatilmagan — pastda «🔗 CRM ulash»",
+                         "⚠️ Бот CRM не указан — ниже «🔗 Подключить CRM»"))
     parts = [title("📣", r.L("PUSH", "ПУШ"), r.L("issiq lidlarga xabar · CRM orqali", "сообщение горячим лидам · через CRM")),
              "", card(now_push), card(rules)]
     if cp.running:
@@ -222,8 +236,10 @@ async def home(ctx, r: Req):
         rows.append([(r.L("🌅 Ertalabki", "🌅 Утренний"), "xs:morning"), (r.L("☀️ Kunduzgi", "☀️ Дневной"), "xs:day"),
                      (r.L("🌙 Kechki", "🌙 Вечерний"), "xs:evening")])
     rows += ui.grid([(r.L("➕ Yangi Push", "➕ Новый Пуш"), "xn"), (r.L("📚 Push'lar", "📚 Пуши"), "xl"),
-                     (r.L("🏷 Statuslar", "🏷 Статусы"), "xst"), (r.L("⚙️ Sozlamalar", "⚙️ Настройки"), "xo"),
-                     (r.L("📎 Shablon qo'shish", "📎 Добавить шаблон"), "xt"), (r.L("🧾 Natija", "🧾 Результат"), "xh")])
+                     (r.L("🏷 Statuslar", "🏷 Статусы"), "xst"), (r.L("🧾 Natija", "🧾 Результат"), "xh"),
+                     (r.L("⚙️ Push sozlamalari", "⚙️ Настройки Пуша"), "xo")])
+    if need:
+        rows.append([(r.L("🔗 CRM ulash", "🔗 Подключить CRM"), "xk")])
     rows.append(nav(r))
     return ui.join(*parts), kb(*rows)
 
@@ -291,9 +307,8 @@ async def start(ctx, r: Req):
     except (CrmError, asyncio.TimeoutError) as exc:
         why = str(exc) if isinstance(exc, CrmError) else r.L("CRM javob bermadi", "CRM не ответил")
         return ui.join(title("🚀", r.L("PUSHNI TASDIQLANG", "ПОДТВЕРДИТЕ ПУШ")), "", card(head + ["", f"⚠️ {h(why)}",
-            r.L("CRM'ga kirib bo'lmasa: ⚙️ Sozlamalar → «🔐 Kirishni tekshirish» (PIN so'ralsa — shu chatga yozasiz).",
-                "Если не входит в CRM: ⚙️ Настройки → «🔐 Проверить вход» (если спросит PIN — напишете сюда).")])), \
-            kb([(r.L("🔄 Qayta urinish", "🔄 Ещё раз"), f"xs:{slot}")], nav(r, "u"))
+                                                                                                r.L(*CRM_FIX)])), \
+            kb([(r.L("🔄 Qayta urinish", "🔄 Ещё раз"), f"xs:{slot}"), ("🔗 CRM", "xk")], nav(r, "u"))
     finally:
         NO_PIN.reset(tok)
     n, g, s = len(aud["items"]), aud["groups"], aud["stat"]
@@ -400,19 +415,20 @@ async def statuses(ctx, r: Req):
                  "Пуш уйдёт только лидам с отмеченными (✅) статусами. Если ничего не отмечено — всем."),
              f"{r.L('Hozir', 'Сейчас')}: <b>{_statuses_text(ctx, r)}</b>"]
     if note:
-        lines += [note, r.L("CRM'ga kirib bo'lmasa: ⚙️ Sozlamalar → «🔐 Kirishni tekshirish».",
-                            "Если не входит в CRM: ⚙️ Настройки → «🔐 Проверить вход».")]
+        lines += [note, r.L(*CRM_FIX)]
     elif not opts:
         lines.append(r.L("CRM'da status topilmadi.", "В CRM статусы не найдены."))
     btn = [(("✅ " if v in sel else "⚪ ") + label[:28], f"xst:t:{i}") for i, (v, label) in enumerate(opts)]
     rows = ui.grid(btn, 2)
     if sel:
         rows.append([(r.L("♻️ Hammasiga (belgilarni olib tashlash)", "♻️ Всем (снять отметки)"), "xst:c")])
+    if note:
+        rows.append([(r.L("🔄 Qayta urinish", "🔄 Ещё раз"), "xst"), ("🔗 CRM", "xk")])
     rows.append(nav(r, "u"))
     return ui.join(title("🏷", r.L("LID STATUSLARI", "СТАТУСЫ ЛИДОВ")), "", card(lines)), kb(*rows)
 
 
-# ───────────────────────── ⚙️ sozlamalar (eski Push sozlamalarining o'zi + CRM ulanishi)
+# ───────────────────────── ⚙️ Push sozlamalari (eski Push sozlamalarining o'zi; CRM ulanishi — ⚙️ Sozlamalar → 🔗 CRM)
 SET_ASK = {
     "push_limit": ("Bir martada nechta lidga? Son yozing. <code>0</code> — hammasiga.",
                    "Скольким лидам за раз? Напишите число. <code>0</code> — всем."),
@@ -438,19 +454,11 @@ async def settings(ctx, r: Req):
         cur = db.get("push_speed") if db.get("push_speed") in order else "normal"
         db.set("push_speed", order[(order.index(cur) + 1) % 3])
         ui.view(r, "xo")
-    elif a and a[0] == "chk":
-        err = _ready(ctx, r)
-        if err:
-            return err
-        _check_job(ctx, r)
-        ui.view(r, "xo")
-        await ui.toast(ctx.bot, r.chat_id, r.L("⏳ CRM'ga kirib ko'ryapman…", "⏳ Пробую войти в CRM…"))
     elif a and a[0] in SET_ASK:
         ui.ask(r, "xset", "xop" if a[0] == "range" else "xo", key=a[0])
         return ui.join(title("⚙️", r.L("PUSH SOZLAMASI", "НАСТРОЙКА ПУША")), "",
                        card([r.L(*SET_ASK[a[0]])])), ui.cancel_kb(r, "xop" if a[0] == "range" else "xo")
     mins = r.L("daq", "мин")
-    bot = db.get("crm_bot")
     n = ctx.crm_pusher.limit()
     lines = [f"🔢 {r.L('Bir martada', 'За раз')} — <b>{n or r.L('hammasiga', 'всем')}</b>",
              f"⚡ {r.L('Tezlik', 'Скорость')} — {_speed_text(ctx, r)}",
@@ -460,15 +468,11 @@ async def settings(ctx, r: Req):
              f"🔁 {r.L('Takror', 'Повтор')} — {max(MIN_REPEAT, db.get_int('push_repeat_minutes'))} {mins} "
              f"<i>({r.L('bir lidga Push‘lar orasida', 'между Пушами одному лиду')})</i>",
              f"🗓 {r.L('Davr', 'Период')} — {_period_text(ctx, r)}",
-             f"📅 {r.L('Baza', 'База')} — {_base_text(ctx, r)}",
-             "",
-             f"🤖 {r.L('CRM boti', 'Бот CRM')} — " + (f"@{h(bot)}" if bot else r.L("⚠️ ko'rsatilmagan", "⚠️ не указан")),
-             f"📲 {r.L('CRM akkaunti', 'Аккаунт CRM')} — {_acc_line(ctx, r)}"]
+             f"📅 {r.L('Baza', 'База')} — {_base_text(ctx, r)}"]
     btn = [(f"🔢 {r.L('Soni', 'Количество')}", "xo:push_limit"), (f"⚡ {r.L('Tezlik', 'Скорость')}", "xo:speed"),
            (f"⏱ {r.L('Bo‘lib', 'Частями')}", "xod"), (f"⏳ {r.L('Jim turgan', 'Молчит')}", "xo:push_idle_minutes"),
            (f"🔁 {r.L('Takror', 'Повтор')}", "xo:push_repeat_minutes"), (f"🗓 {r.L('Davr', 'Период')}", "xop"),
-           (f"📅 {r.L('Baza', 'База')}", "xo:push_base_from"), (f"🤖 {r.L('CRM boti', 'Бот CRM')}", "xb"),
-           (f"📲 {r.L('Akkaunt', 'Аккаунт')}", "xa"), (f"🔐 {r.L('Kirishni tekshirish', 'Проверить вход')}", "xo:chk")]
+           (f"📅 {r.L('Baza', 'База')}", "xo:push_base_from")]
     return ui.join(title("⚙️", r.L("PUSH SOZLAMALARI", "НАСТРОЙКИ ПУША")), "", card(lines)), kb(*ui.grid(btn), nav(r, "u"))
 
 
@@ -547,7 +551,31 @@ async def period(ctx, r: Req):
     return ui.join(title("🗓", r.L("PUSH DAVRI", "ПЕРИОД ПУША")), "", card(lines)), kb(*rows)
 
 
-# ───────────────────────── 📲 CRM akkaunti (bitta) va 🤖 CRM boti
+# ───────────────────────── 🔗 CRM ulanishi — ⚙️ Sozlamalarda (egasi, 2026-12-09: «har bir bo'lim alohida»): 📣 Push ham,
+# 📎 Shablonlar ham CRM'ga shu bot va akkaunt orqali kiradi. 🔐 — CRM'ga kirib ko'rish (PIN so'ralsa — shu yerda).
+@screen("xk", "full")
+async def crm_link(ctx, r: Req):
+    if r.args and r.args[0] == "chk":
+        err = _ready(ctx, r)
+        if err:
+            return err
+        _check_job(ctx, r)
+        ui.view(r, "xk")
+        await ui.toast(ctx.bot, r.chat_id, r.L("⏳ CRM'ga kirib ko'ryapman — natija shu chatga keladi",
+                                               "⏳ Пробую войти в CRM — результат придёт сюда"))
+    bot = ctx.db.get("crm_bot")
+    lines = [f"🤖 {r.L('CRM boti', 'Бот CRM')} — " + (f"@{h(bot)}" if bot else r.L("⚠️ ko'rsatilmagan", "⚠️ не указан")),
+             f"📲 {r.L('Akkaunt', 'Аккаунт')} — {_acc_line(ctx, r)}"]
+    hint = [r.L("<i>🔐 Kirishni tekshirish — bot CRM'ga kirib ko'radi. PIN so'ralsa, shu chatga yozasiz.</i>",
+                "<i>🔐 Проверить вход — бот войдёт в CRM. Если спросит PIN — напишете сюда.</i>")]
+    rows = ui.grid([(f"🤖 {r.L('CRM boti', 'Бот CRM')}", "xb"), (f"📲 {r.L('Akkaunt', 'Аккаунт')}", "xa")])
+    rows.append([(f"🔐 {r.L('Kirishni tekshirish', 'Проверить вход')}", "xk:chk")])
+    rows.append(nav(r, "s"))
+    return ui.join(title("🔗", "CRM", r.L("📣 Push va 📎 Shablonlar CRM'ga shu orqali kiradi",
+                                          "📣 Пуш и 📎 Шаблоны входят в CRM через это")), "", card(lines), card(hint)), \
+        kb(*rows)
+
+
 @screen("xa", "full")
 async def account(ctx, r: Req):
     cp = ctx.crm_pusher
@@ -557,23 +585,23 @@ async def account(ctx, r: Req):
             cp.set_account(acc)
         ui.view(r, "xa")
     cur = cp.account()
-    lines = [r.L("Push va shablonlar shu akkaunt orqali ketadi: CRM shu akkauntda ochiladi (xodim telefonda ochgandek).",
-                 "Пуш и шаблоны идут через этот аккаунт: CRM открывается в нём (как у сотрудника в телефоне)."),
+    lines = [r.L("📣 Push va 📎 Shablonlar shu akkaunt orqali ishlaydi: CRM shu akkauntda ochiladi.",
+                 "📣 Пуш и 📎 Шаблоны работают через этот аккаунт: CRM открывается в нём."),
              f"{r.L('Hozir', 'Сейчас')}: <b>{_acc_line(ctx, r)}</b>"]
-    rows = [[(("✅ " if a == cur else "⚪ ") + ("🟢 " if online else "🔴 ") + name[:40], f"xa:s:{a}")]
+    rows = [[(("✅ " if a == cur else "⚪ ") + ("🟢 " if online else "🔴 ") + name.removeprefix("📲 ")[:40], f"xa:s:{a}")]
             for a, name, online in _accounts(ctx, r)]
-    rows.append(nav(r, "xo"))
+    rows.append(nav(r, "xk"))
     return ui.join(title("📲", r.L("CRM AKKAUNTI", "АККАУНТ CRM")), "", card(lines)), kb(*rows)
 
 
 @screen("xb", "full")
 async def bot_ask(ctx, r: Req):
-    ui.ask(r, "xbot", "xo")
+    ui.ask(r, "xbot", "xk")
     cur = ctx.db.get("crm_bot")
     return ui.join(title("🤖", r.L("CRM BOTI", "БОТ CRM")), "", card([
         r.L("CRM ochiladigan botning username'ini yozing, masalan <code>@crm2048bot</code>.",
             "Напишите username бота, в котором открывается CRM, например <code>@crm2048bot</code>.")]
-        + ([r.L(f"Hozir: @{h(cur)}", f"Сейчас: @{h(cur)}")] if cur else []))), ui.cancel_kb(r, "xo")
+        + ([r.L(f"Hozir: @{h(cur)}", f"Сейчас: @{h(cur)}")] if cur else []))), ui.cancel_kb(r, "xk")
 
 
 @on_input("xbot", "full")
@@ -586,7 +614,7 @@ async def bot_set(ctx, r: Req):
     if ctx.crm is not None:
         await ctx.crm.close()
     r.args = []
-    return await settings(ctx, r)
+    return await crm_link(ctx, r)
 
 
 def _check_job(ctx, r: Req) -> None:
@@ -806,18 +834,44 @@ async def history(ctx, r: Req):
     return ui.join(title("🧾", r.L("PUSH NATIJASI", "РЕЗУЛЬТАТ ПУША")), "", card(["\n\n".join(lines)])), kb(nav(r, "u"))
 
 
-# ───────────────────────── 📎 oddiy shablon (egasi, 2026-12-08): papka → pereslat → nom → tayyor. CRM'da «Мои» —
-# faqat 📲 CRM akkaunti ko'radi. Nom yozilgach keyingisi kutiladi.
-def _ask_media(ctx, r: Req, folder: str, label: str, note: str = ""):
-    ui.ask(r, "xtpl", "xt", folder=folder, label=label)
-    return ui.join(title("📎", r.L("SHABLON QO'SHISH", "ДОБАВИТЬ ШАБЛОН")), "", card(
-        ([note, ""] if note else []) + [
-            f"📁 <b>{h(label)}</b>",
-            r.L("Yuboring yoki pereslat qiling: 🎤 ovozli, ⭕ кружок, 🎬 video, 🖼 rasm, fayl (20 MB gacha) yoki matn. "
-                "Keyin nomini so'rayman — shablon shu nom bilan qo'shiladi.",
-                "Пришлите или перешлите: 🎤 голосовое, ⭕ кружок, 🎬 видео, 🖼 фото, файл (до 20 МБ) или текст. "
-                "Потом спрошу название — шаблон добавится с этим названием.")])), kb(
-        [(r.L("📁 Boshqa papka", "📁 Другая папка"), "xt"), (r.L("✅ Tayyor", "✅ Готово"), "u")])
+# ───────────────────────── 📎 Shablonlar — alohida bo'lim, bosh menyuda (egasi, 2026-12-09: «har bir bo'lim alohida
+# bo'lsin … shablon qo'shish tushunarsiz va g'alati — to'g'rila, ideal va go'zal qil»). CRM'dagi oddiy shablonlar:
+# chatda 📎 → «Шаблоны» orqali yuboriladi («Мои» — 📲 CRM akkaunti ko'radi). Papka → ichidagi shablonlar ko'rinadi →
+# shu chatga yuboring yoki pereslat qiling → nom → qo'shildi: natija shu ekranning o'zida (alohida xabar yo'q),
+# keyingisini darhol yuborsa bo'ladi. 📣 Push'ning «PUSH» papkasi bu yerda ko'rinmaydi. Ekranlar CRM PIN'ini so'ramaydi —
+# kerak bo'lsa ⚙️ Sozlamalar → 🔗 CRM → 🔐.
+KIND_ICON = {"voice": "🎤", "audio": "🎤", "round": "⭕", "video_note": "⭕", "video": "🎬", "photo": "🖼",
+             "image": "🖼", "file": "📄", "doc": "📄", "document": "📄", "text": "✏️"}
+TPL_SHOW = 30                                    # papka ekranida shuncha shablon nomi (qolgani — «yana N ta»)
+ROOT = "Шаблоны"                                 # CRM'dagi asosiy (papkasiz) bo'lim
+
+
+def _crm_err(r: Req, exc) -> str:
+    if isinstance(exc, CrmError):
+        return "⚠️ " + h(exc)
+    if isinstance(exc, asyncio.TimeoutError):
+        return r.L("⚠️ CRM javob bermadi", "⚠️ CRM не ответил")
+    log.warning("CRM bilan aloqa: %s", type(exc).__name__, exc_info=exc)
+    return r.L(f"⚠️ CRM bilan aloqa yo'q ({type(exc).__name__})", f"⚠️ Нет связи с CRM ({type(exc).__name__})")
+
+
+def _tpl_head(r: Req, label: str) -> str:
+    return title("📁", h(label), r.L("📎 Shablonlar", "📎 Шаблоны"))
+
+
+def _tpl_nav(r: Req) -> list:
+    return [(r.L("‹ Papkalar", "‹ Папки"), "xt"), (r.L("⌂ Menyu", "⌂ Меню"), "m")]
+
+
+async def _tpl_folders(ctx) -> list[tuple[str, str]]:
+    """CRM'dagi oddiy shablon papkalari (kalit, nomi): «Шаблоны» (asosiy) doim birinchi; jamoa papkalari va «PUSH» — yo'q."""
+    out = [("", ROOT)]
+    for f in await ctx.crm.session(ctx.crm_pusher.account()).folders():
+        key = f.get("name") or ""
+        if f.get("team") or key.upper() == PUSH_FOLDER or any(key == k for k, _l in out):
+            continue
+        out.append((key, f.get("label") or key))
+    return out
 
 
 @screen("xt", "full")
@@ -828,94 +882,141 @@ async def tpl_home(ctx, r: Req):
     a = r.args
     if a and a[0] == "n":
         ui.ask(r, "xfold", "xt")
-        return ui.join(title("📎", r.L("YANGI PAPKA", "НОВАЯ ПАПКА")), "", card([
-            r.L(f"Papka nomini yozing ({FOLDER_MAX} belgigacha). CRM'da bo'lmasa — bot ochadi.",
-                f"Напишите название папки (до {FOLDER_MAX} символов). Если в CRM её нет — бот создаст.")])), \
-            ui.cancel_kb(r, "xt")
+        return ui.join(title("📁", r.L("YANGI PAPKA", "НОВАЯ ПАПКА"), r.L("📎 Shablonlar", "📎 Шаблоны")), "", card([
+            r.L(f"Papka nomini yozing ({FOLDER_MAX} belgigacha) — bot uni CRM'da ochadi.",
+                f"Напишите название папки (до {FOLDER_MAX} символов) — бот создаст её в CRM.")])), \
+            kb([(r.L("✖️ Bekor qilish", "✖️ Отмена"), "xt")])
     if len(a) >= 2 and a[0] == "f":
         names = TFOLD.get(r.uid) or []
         i = int(a[1]) if a[1].isdigit() else -1
         if not 0 <= i < len(names):
-            return r.L("⚠️ Ro'yxat eskirgan — qaytadan oching", "⚠️ Список устарел — откройте заново")
-        return _ask_media(ctx, r, *names[i])
-    lines = [r.L("Oddiy shablon (Push emas) — xodim chatda ishlatadigan. CRM'da «Мои»: faqat CRM akkaunti ko'radi.",
-                 "Обычный шаблон (не Пуш) — для работы в чате. В CRM «Мои»: видит только аккаунт CRM."),
-             r.L("1) Papkani tanlang yoki yangisini yozing.\n2) Video, ovoz, кружок, rasm yoki matn yuboring "
-                 "(pereslat ham bo'ladi).\n3) Nomini yozing — tayyor.",
-                 "1) Выберите папку или напишите новую.\n2) Пришлите видео, голосовое, кружок, фото или текст "
-                 "(можно переслать).\n3) Напишите название — готово.")]
-    folders: list[tuple[str, str]] = []
-    tok = NO_PIN.set(True)                               # ekran PIN kutib qolmasin — kerak bo'lsa ⚙️ → 🔐 da
+            return r.L("⚠️ Ro'yxat eskirgan — 📎 Shablonlar'ni qaytadan oching",
+                       "⚠️ Список устарел — откройте 📎 Шаблоны заново")
+        return await _tpl_folder(ctx, r, i, *names[i])
+    head = title("📎", r.L("SHABLONLAR", "ШАБЛОНЫ"), r.L("CRM'da — chatda 📎 → «Шаблоны» orqali yuboriladi",
+                                                         "в CRM — в чате отправляются через 📎 → «Шаблоны»"))
+    lines = [r.L("Papkani tanlang — ichidagi shablonlar ko'rinadi, yangisini o'sha yerda qo'shasiz.",
+                 "Выберите папку — увидите её шаблоны и там же добавите новый."),
+             f"📲 {_acc_line(ctx, r)} · «Мои»",
+             r.L("<i>Push shablonlari bu yerda emas — 📣 Push'da.</i>", "<i>Шаблоны Пуша не здесь — в 📣 Пуш.</i>")]
+    tok = NO_PIN.set(True)                               # ekran PIN kutib qolmasin — kerak bo'lsa ⚙️ → 🔗 CRM → 🔐
     try:
-        for f in await asyncio.wait_for(ctx.crm.session(ctx.crm_pusher.account()).folders(), PREVIEW_WAIT):
-            key = f.get("name") or ""
-            if f.get("team") or key.upper() == PUSH_FOLDER or any(key == k for k, _l in folders):
-                continue
-            folders.append((key, f.get("label") or key or "Шаблоны"))
-    except (CrmError, asyncio.TimeoutError) as exc:
-        lines.append("⚠️ " + (h(exc) if isinstance(exc, CrmError) else r.L("CRM javob bermadi", "CRM не ответил"))
-                     + " — " + r.L("⚙️ Sozlamalar → «🔐 Kirishni tekshirish»", "⚙️ Настройки → «🔐 Проверить вход»"))
+        folders = await asyncio.wait_for(_tpl_folders(ctx), PREVIEW_WAIT)
+    except Exception as exc:
+        return ui.join(head, "", card(lines), card([_crm_err(r, exc), r.L(*CRM_FIX)])), \
+            kb([(r.L("🔄 Qayta urinish", "🔄 Ещё раз"), "xt"), ("🔗 CRM", "xk")], nav(r))
     finally:
         NO_PIN.reset(tok)
-    if not any(k == "" for k, _l in folders):
-        folders.insert(0, ("", "Шаблоны"))
     TFOLD[r.uid] = folders
     rows = ui.grid([("📁 " + label[:28], f"xt:f:{i}") for i, (_k, label) in enumerate(folders)])
-    rows.append([(r.L("✏️ Yangi papka", "✏️ Новая папка"), "xt:n")])
-    rows.append(nav(r, "u"))
-    return ui.join(title("📎", r.L("SHABLON QO'SHISH", "ДОБАВИТЬ ШАБЛОН")), "", card(lines)), kb(*rows)
+    rows.append([(r.L("➕ Yangi papka", "➕ Новая папка"), "xt:n")])
+    rows.append(nav(r))
+    return ui.join(head, "", card(lines)), kb(*rows)
+
+
+async def _tpl_folder(ctx, r: Req, i: int, folder: str, label: str, note: str = ""):
+    """📁 papka: ichidagi shablonlar; shu ekranda yangi shablon kutiladi (yuboring yoki pereslat qiling → nom)."""
+    PENDING.pop(r.uid, None)
+    tok = NO_PIN.set(True)
+    try:
+        items = await asyncio.wait_for(ctx.crm.session(ctx.crm_pusher.account()).templates(folder), PREVIEW_WAIT)
+    except Exception as exc:
+        return ui.join(_tpl_head(r, label), "", card([note]) if note else "", card([_crm_err(r, exc), r.L(*CRM_FIX)])), \
+            kb([(r.L("🔄 Qayta urinish", "🔄 Ещё раз"), f"xt:f:{i}"), ("🔗 CRM", "xk")], _tpl_nav(r))
+    finally:
+        NO_PIN.reset(tok)
+    ui.ask(r, "xtpl", f"xt:f:{i}", folder=folder, label=label, i=str(i))
+    if items:
+        more = len(items) - TPL_SHOW
+        listing = [r.L(f"Bu papkada <b>{len(items)}</b> ta shablon:", f"В папке шаблонов: <b>{len(items)}</b>")] \
+            + [f"{KIND_ICON.get(t['kind'], '📄')} {h(t['title'][:60]) or '—'}" for t in items[:TPL_SHOW]] \
+            + ([r.L(f"… yana {more} ta", f"… ещё {more}")] if more > 0 else [])
+    else:
+        listing = [r.L("Bu papka hozircha bo'sh.", "Папка пока пустая.")]
+    add = [r.L("➕ <b>Yangi shablon qo'shish</b>", "➕ <b>Добавить шаблон</b>"),
+           r.L("1) Shu chatga yuboring yoki pereslat qiling: 🎤 ovozli, ⭕ кружок, 🎬 video, 🖼 rasm, 📄 fayl "
+               "(20 MB gacha) yoki ✏️ matn.", "1) Пришлите или перешлите сюда: 🎤 голосовое, ⭕ кружок, 🎬 видео, 🖼 фото, "
+               "📄 файл (до 20 МБ) или ✏️ текст."),
+           r.L("2) Nomini yozing — tayyor.", "2) Напишите название — готово.")]
+    return ui.join(_tpl_head(r, label), "", card([note]) if note else "", card(listing), card(add)), kb(_tpl_nav(r))
 
 
 @on_input("xfold", "full")
-async def tpl_folder(ctx, r: Req):
+async def tpl_new_folder(ctx, r: Req):
     name = re.sub(r"\s+", " ", (r.text or "")).strip()
     if not name or len(name) > FOLDER_MAX:
         return r.L(f"⚠️ Nom 1–{FOLDER_MAX} belgi bo'lsin", f"⚠️ Название — 1–{FOLDER_MAX} символов")
     if name.upper() == PUSH_FOLDER:
-        return r.L("⚠️ «PUSH» — Push papkasi, boshqa nom yozing", "⚠️ «PUSH» — папка Пуша, напишите другое")
-    return _ask_media(ctx, r, name, name)
+        return r.L("⚠️ «PUSH» — 📣 Push papkasi, boshqa nom yozing", "⚠️ «PUSH» — папка Пуша, напишите другое")
+    tok = NO_PIN.set(True)
+    try:
+        async with _TLOCK:
+            key = await asyncio.wait_for(ctx.crm.session(ctx.crm_pusher.account()).ensure_folder(name), PREVIEW_WAIT)
+    except Exception as exc:
+        return _crm_err(r, exc) + r.L(" — papka ochilmadi (⚙️ Sozlamalar → 🔗 CRM → 🔐)",
+                                      " — папка не создана (⚙️ Настройки → 🔗 CRM → 🔐)")
+    finally:
+        NO_PIN.reset(tok)
+    names = TFOLD.setdefault(r.uid, [("", ROOT)])
+    i = next((n for n, (k, _l) in enumerate(names) if k == key), None)
+    if i is None:
+        names.append((key, key))
+        i = len(names) - 1
+    label = names[i][1]
+    return await _tpl_folder(ctx, r, i, key, label, r.L(f"✅ «{h(label)}» papkasi tayyor — endi shablon yuboring.",
+                                                        f"✅ Папка «{h(label)}» готова — присылайте шаблон."))
 
 
 @on_input("xtpl", "full")
-async def tpl_got(ctx, r: Req, folder: str = "", label: str = ""):
+async def tpl_got(ctx, r: Req, folder: str = "", label: str = "", i: str = "0"):
+    found = _media_of(r.message) if r.message is not None else None
+    busy = found is not None and not (found[2] and found[2] > MAX_MEDIA)
+    if busy:                                             # katta video Telegram'dan bir necha soniya keladi — panelda «⏳»
+        async with ui.lock(r.chat_id):
+            await ui.show(ctx.bot, r.chat_id, ui.join(_tpl_head(r, label), "", card([
+                r.L(f"⏳ {_kind(r, found[0])} qabul qilinmoqda…", f"⏳ Принимаю: {_kind(r, found[0])}…")])))
     p = await _take(ctx, r)
-    if isinstance(p, str):
-        return p
+    if isinstance(p, str):                               # panel «⏳» da qolmasin — papka ekrani, sababi bilan
+        return await _tpl_folder(ctx, r, int(i) if str(i).isdigit() else 0, folder, label, p) if busy else p
     PENDING[r.uid] = p
-    ui.ask(r, "xtname", "xt", folder=folder, label=label)
-    return ui.join(title("📎", r.L("SHABLON QO'SHISH", "ДОБАВИТЬ ШАБЛОН")), "", card([
-        f"📁 <b>{h(label)}</b> · {_kind(r, p['kind'])}",
-        r.L("Shablon nomini yozing (80 belgigacha).", "Напишите название шаблона (до 80 символов).")])), \
-        ui.cancel_kb(r, "xt")
+    ui.ask(r, "xtname", f"xt:f:{i}", folder=folder, label=label, i=i)
+    lines = [r.L(f"✅ Qabul qilindi: {_kind(r, p['kind'])}", f"✅ Принято: {_kind(r, p['kind'])}")]
+    if p["kind"] == "text":
+        lines.append(f"<i>{h(p['text'][:150])}{'…' if len(p['text']) > 150 else ''}</i>")
+    elif p["text"]:
+        lines.append(r.L("📝 Ostidagi yozuv ham shablonga qo'shiladi.", "📝 Подпись тоже войдёт в шаблон."))
+    lines += ["", r.L("Endi shablon <b>nomini</b> yozing (80 belgigacha) — CRM'da shu nom bilan ko'rinadi.",
+                      "Теперь напишите <b>название</b> шаблона (до 80 символов) — так он будет называться в CRM.")]
+    return ui.join(_tpl_head(r, label), "", card(lines)), kb([(r.L("✖️ Bekor qilish", "✖️ Отмена"), f"xt:f:{i}")])
 
 
 @on_input("xtname", "full")
-async def tpl_name(ctx, r: Req, folder: str = "", label: str = ""):
+async def tpl_name(ctx, r: Req, folder: str = "", label: str = "", i: str = "0"):
+    m = r.message
     name = re.sub(r"\s+", " ", (r.text or "")).strip()[:80]
-    if not name:
-        return r.L("⚠️ Shablon nomini yozing", "⚠️ Напишите название шаблона")
+    if not name or (m is not None and _media_of(m) is not None):
+        return r.L("⚠️ Shablon nomini matn bilan yozing", "⚠️ Напишите название шаблона текстом")
+    idx = int(i) if str(i).isdigit() else 0
     p = PENDING.pop(r.uid, None)
-    if p is None:
-        return _ask_media(ctx, r, folder, label)
-    acc = ctx.crm_pusher.account()
-    chat, lang, uid = r.chat_id, r.lang, r.uid
-    who = _acc_name(ctx, r, acc)
-    L = (lambda uz, ru: ru if lang == "ru" else uz)
-
-    async def job():
+    if p is None:                                        # bot qayta ishga tushgan — yuborilgan media xotirada qolmagan
+        return await _tpl_folder(ctx, r, idx, folder, label, r.L("⚠️ Shablon topilmadi — qaytadan yuboring",
+                                                                 "⚠️ Шаблон не найден — пришлите заново"))
+    q = f"«{h(name)}»"
+    async with ui.lock(r.chat_id):                       # katta video bir necha soniya yuklanadi — panelda «⏳»
+        await ui.show(ctx.bot, r.chat_id, ui.join(_tpl_head(r, label), "", card([
+            r.L(f"⏳ {q} ({_kind(r, p['kind'])}) CRM'ga qo'shilmoqda…",
+                f"⏳ {q} ({_kind(r, p['kind'])}) добавляется в CRM…")])))
+    tok = NO_PIN.set(True)
+    try:
         async with _TLOCK:
-            try:
-                s = ctx.crm.session(acc, pin_asker(ctx, chat, uid, lang, who))
-                await _put(s, await s.ensure_folder(folder), name, p)
-                text = L(f"✅ «{name}» → 📁 {label} — CRM'ga qo'shildi.", f"✅ «{name}» → 📁 {label} — добавлен в CRM.")
-            except CrmError as exc:
-                text = L(f"⚠️ «{name}» CRM'ga qo'shilmadi: {exc}", f"⚠️ «{name}» не добавлен в CRM: {exc}")
-            except Exception as exc:
-                log.exception("CRM oddiy shablon")
-                text = L(f"⚠️ «{name}» CRM'ga qo'shilmadi ({type(exc).__name__})",
-                         f"⚠️ «{name}» не добавлен в CRM ({type(exc).__name__})")
-        await ctx.bot.send_message(chat, text)
-    ui.bg(job())
-    return _ask_media(ctx, r, folder, label, r.L(f"⏳ «{h(name)}» qo'shilmoqda — tayyor bo'lsa xabar keladi. Keyingisini "
-                                                 "yuboring.", f"⏳ «{h(name)}» добавляется — придёт сообщение. "
-                                                 "Присылайте следующий."))
+            s = ctx.crm.session(ctx.crm_pusher.account())
+            _tid, kind = await _put(s, await s.ensure_folder(folder), name, p)
+        note = r.L(f"✅ {q} qo'shildi", f"✅ {q} добавлен") \
+            + (r.L(" (CRM кружок'ni oddiy video qilib oldi)", " (CRM принял кружок как обычное видео)")
+               if kind != p["kind"] else "") \
+            + r.L(" — keyingisini yuborishingiz mumkin.", " — можно присылать следующий.")
+    except Exception as exc:
+        note = "⚠️ " + r.L(f"{q} qo'shilmadi: ", f"{q} не добавлен: ") + _crm_err(r, exc).removeprefix("⚠️ ")
+    finally:
+        NO_PIN.reset(tok)
+    return await _tpl_folder(ctx, r, idx, folder, label, note)

@@ -151,7 +151,8 @@ async def main_menu(ctx, r: Req):
     if getattr(ctx, "crm_pusher", None) is not None:
         from .panel_crm import menu_lines
         body = menu_lines(ctx, r)
-    buttons = [(r.L("📣 Push", "📣 Пуш"), "u"), (r.L("⚙️ Sozlamalar", "⚙️ Настройки"), "s")] if r.can("full") else []
+    buttons = [(r.L("📣 Push", "📣 Пуш"), "u"), (r.L("📎 Shablonlar", "📎 Шаблоны"), "xt"),
+               (r.L("⚙️ Sozlamalar", "⚙️ Настройки"), "s")] if r.can("full") else []
     rows = grid(buttons)
     lang_btn = (r.L("🌐 Русский язык", "🌐 O'zbek tili"), r.L("lang:ru", "lang:uz"))
     rows.append([lang_btn, (r.L("🔒 Qulflash", "🔒 Заблокировать"), "lk")] if r.owner else [lang_btn])
@@ -492,7 +493,7 @@ def build_router(ctx) -> Router:
             pass
         name = " ".join(x for x in (u.first_name, u.last_name) if x) or str(u.id)
         res, note = await recovery.try_code(ctx, u.id, name, parts[1] if len(parts) > 1 else "")
-        replies = {"ok": "✅ Siz endi 👑 egasiz. /menu\n\nYangi tiklash kodi o'rnating: ⚙️ → 👮 Adminlar → 🔐",
+        replies = {"ok": "✅ Siz endi 👑 egasiz. /menu\n\nYangi tiklash kodi o'rnating: ⚙️ → 🤝 Sheriklar → 🔐",
                    "already": "👑 Siz allaqachon egasiz. /menu",
                    "none": "Tiklash kodi o'rnatilmagan.",
                    "limit": "⛔ Bugun urinishlar tugadi. Ertaga qayta urinib ko'ring.",
