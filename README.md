@@ -660,8 +660,10 @@ Kutayotgan lid yo'q bo'lsa — faqat birinchi qator; 5 tadan ko'p bo'lsa — «�
 CRM'dan, xotirada 1 daqiqa; menyu ochiq turganda bot ularni fonda yangilab turadi (menyu kutib qolmaydi).
 
 **✅ Yuborildi** (egasi, 2026-12-09: «yuborilgan — yuborildi deb xabar kelsin lid kodi bilan; OK ni bosganimda xabar
-o'chib ketsin»): shablon yoki 2-matn ketgach har ikkala egaga «✅ Yuborildi · lid 4821» va nima ketgani; «👌 OK» bosilsa
-xabar o'chadi (boshqa egadagi nusxasi ham). Bazada faqat xabar kaliti (`sent`), lid kodi va nom yo'q.
+o'chib ketsin»): shablon yoki 2-matn ketgach 🤝 Sheriklar'dagi har 👑 xo'jayinga «✅ Yuborildi · lid 4821» va nima
+ketgani; «👌 OK» bosilsa xabar o'chadi (boshqalardagi nusxasi ham). Har kim o'zi tanlaydi (egasi, 2026-12-09): ⏱ Avto-dojim
+→ «🔔 Yuborildi xabari: yoqilgan / 🔕 o'chiq» (`dojim_note_off:<id>`; yo'q — keladi). Bazada faqat xabar kaliti
+(`sent`), lid kodi va nom yo'q.
 
 **🌐 CRM tarjimasi** (egasi, 2026-12-09: «o'zbekcha yozgandim, tepasida ruscha bo'lib qoldi, tagida soya bo'lib
 o'zbekchasi»): CRM o'zbekcha matnni ruschaga o'giradi — chatlar ro'yxatida ruschasi ko'rinadi va bot o'zbekchasini

@@ -163,6 +163,11 @@ async def menu_lines(ctx, r: Req) -> list[str]:
     return out
 
 
+def note_key(uid: int) -> str:
+    """«✅ Yuborildi» xabari shu odamga kelmasin (har kim o'zi tanlaydi; yo'q — keladi)."""
+    return f"dojim_note_off:{uid}"
+
+
 def on_sent(ctx, ev: dict) -> None:
     """crm_dojim yubordi — egalarga «✅ Yuborildi» (fonda: tekshiruv kutib qolmasin)."""
     task = asyncio.create_task(notify_sent(ctx, ev))
@@ -185,7 +190,9 @@ async def notify_sent(ctx, ev: dict) -> None:
         what = _tname(r, x, 60) if ev["step"] == 1 else f"✏️ {_t2(r, x, 60)}"
         return (f"✅ <b>{r.L('Yuborildi', 'Отправлено')}</b> · {r.L('lid', 'лид')} {code or '…'}\n{what}",
                 kb([(r.L("👌 OK", "👌 OK"), f"qn:dj:{ev['key']}")]))
-    await ctx.notifier.send_keyed(ctx.notifier.owner_ids(), build, key=f"dj:{ev['key']}")
+    ids = [i for i in ctx.notifier.owner_ids() if not ctx.db.flag(note_key(i))]
+    if ids:
+        await ctx.notifier.send_keyed(ids, build, key=f"dj:{ev['key']}")
 
 
 @screen("xd", "full")
@@ -205,6 +212,8 @@ async def dojim_home(ctx, r: Req):
         return await _picked(ctx, r, int(a[1]), int(a[2]))
     if len(a) >= 3 and a[0] in ("q1", "q2") and a[1].isdigit():
         return await (delay1_in if a[0] == "q1" else delay2_in)(ctx, r, a[1], a[2])
+    if a and a[0] == "nt":                                # 🔔 har kim o'zi uchun (egasi, 2026-12-09)
+        ctx.db.set(note_key(r.uid), "" if ctx.db.flag(note_key(r.uid)) else "1")
     ui.view(r, "xd")
     WIZ.pop(r.uid, None)
     dj, acc = ctx.dojim, ctx.crm_pusher.account()
@@ -221,8 +230,10 @@ async def dojim_home(ctx, r: Req):
                "Если после вашего текста вы напишете ещё — бот этому лиду ничего не отправит."),
            r.L("🌐 CRM matningizni ruschaga o'girsa — qoidaga uning ruscha ko'rinishini qo'shing (qoida → «🌐 Ruscha»).",
                "🌐 Если CRM переводит ваш текст на русский — добавьте в правило русский вид (правило → «🌐 Русский»)."),
-           r.L("✅ Yuborilganda — lid kodi bilan xabar keladi; «👌 OK» bossangiz o'chadi.",
-               "✅ Когда отправлено — придёт сообщение с кодом лида; «👌 OK» — удалится."),
+           r.L("✅ Yuborilganda — lid kodi bilan xabar keladi; «👌 OK» bossangiz o'chadi (🔔 — har kim o'zi uchun "
+               "yoqadi yoki o'chiradi).",
+               "✅ Когда отправлено — придёт сообщение с кодом лида; «👌 OK» — удалится (🔔 — каждый включает или "
+               "выключает для себя)."),
            r.L("<i>Bot faqat chatlar ro'yxatidagi oxirgi xabarni matningiz bilan solishtiradi — boshqa hech narsa "
                "o'qilmaydi va saqlanmaydi. FD'dagi lidga hech narsa ketmaydi.</i>",
                "<i>Бот только сравнивает последнее сообщение в списке чатов с вашим текстом — больше ничего не "
@@ -247,6 +258,8 @@ async def dojim_home(ctx, r: Req):
     rows = [[(f"{n}. {_state(ctx, r, x)} «{(' '.join(x['trig'].split()))[:26]}»", f"xd:r:{x['id']}")]
             for n, x in enumerate(rules, 1)]
     rows.append([(r.L("➕ Yangi qoida", "➕ Новое правило"), "xd:n")])
+    rows.append([(r.L("🔕 Yuborildi xabari: o'chiq", "🔕 Сообщение «Отправлено»: выкл") if ctx.db.flag(note_key(r.uid)) else
+                  r.L("🔔 Yuborildi xabari: yoqilgan", "🔔 Сообщение «Отправлено»: вкл"), "xd:nt")])
     rows.append(nav(r))
     return ui.join(head, "", card(how), card(status), card(lines)), kb(*rows)
 
