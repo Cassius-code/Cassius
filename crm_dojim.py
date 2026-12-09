@@ -2,11 +2,13 @@
 belgilagan vaqt ichida men aytgan shablonni yuborishi kerak. Shablon ketgach lid javob bermasa — men xohlagan matnni
 yuborsin». Matnni egasi botga bir marta yozadi; bot uni CRM'da taniydi («faqat shu matnni ko'rishi kerak bo'ladi»).
 
-* Bot har daqiqada CRM chatlar ro'yxatini oladi: chat ID, oxirgi xabar vaqti, kimniki (✓ — bizniki) va o'sha xabarning
+* Bot har 20 soniyada CRM chatlar ro'yxatini oladi: chat ID, oxirgi xabar vaqti, kimniki (✓ — bizniki) va o'sha xabarning
   qisqa ko'rinishi. Qisqa ko'rinish faqat egasining matnlari bilan solishtiriladi va darhol tashlab yuboriladi —
   bazaga, logga yozilmaydi. Chat ochilmaydi, «прочитано» bosilmaydi.
 * Qoida: matn → N daqiqadan keyin (10–20 — tasodifiy) shablon (📎 Shablonlar'dan) → javob bo'lmasa M daqiqadan keyin
-  matn (CRM'da «DOJIM» papkasidagi shablon bo'lib — tarjimasiz, aynan egasi yozgani).
+  matn — oddiy xabar, shablonsiz (egasi, 2026-12-09: «shablon qilmasdan»), tarjimasiz, aynan egasi yozgani. Matn bot
+  bazasida shifrlangan (crm.seal_text). Oldingi versiya uni CRM'dagi «DOJIM» papkasiga shablon qilib qo'ygan — bot
+  matnni olib, shablon va papkani CRM'dan o'chiradi (_move_t2).
 * 1-qadam — egasi aytgandek, shartsiz. 2-qadam — faqat shablondan keyin hech kim yozmagan bo'lsa (lid ham, xodim ham).
 * FD'dagi lidga hech narsa ketmaydi (stavka). Har qadam o'z kaliti bilan — CRM ikki marta yubormaydi.
 * Bazada faqat chat ID va vaqtlar (qaysi qoida, qachon, nima bo'ldi).
@@ -21,12 +23,13 @@ import time
 import unicodedata
 import uuid
 
-from .crm import NO_PIN, CrmError
+from .crm import NO_PIN, CrmError, seal_text, unseal_text
 from .timeutil import day_start
 
 log = logging.getLogger("crm_dojim")
 
-FOLDER = "DOJIM"               # 2-qadam matnlari — CRM'dagi alohida papka (📎 Shablonlar'da ko'rinmaydi)
+FOLDER = "DOJIM"               # eski: 2-qadam matnlari shu CRM papkasida edi — bot ko'chiradi va papkani o'chiradi
+MOVE_EVERY = 600               # eski DOJIM shablonlarini ko'chirish — ulgurmasa shuncha soniyada bir qayta
 MIN_TRIG = 8                   # egasining matni kamida shuncha harf (qisqasi boshqa xabarlarga ham mos kelib qoladi)
 FRESH = 30 * 60                # bot shundan eski xabarni «hozir yozildi» deb olmaydi (qayta ishga tushganda)
 LATE = 6 * 3600                # qadam vaqtidan shuncha o'tib ketgan bo'lsa (bot/CRM ishlamagan) — yuborilmaydi
@@ -70,6 +73,16 @@ def trigs(rule) -> list[str]:
     return [t for t in (rule["trig"], rule["trig_ru"]) if t and t.strip()]
 
 
+def text2_of(rule) -> str:
+    """2-matn (shifrlangan) — ochiq ko'rinishi; yo'q yoki ochilmasa — bo'sh."""
+    return unseal_text(rule["text2"]) if rule["text2"] else ""
+
+
+def has2(rule) -> bool:
+    """2-qadam bormi (yangi — shifrlangan matn; eski — CRM'dagi DOJIM shabloni)."""
+    return bool(rule["text2"] or rule["tid2"])
+
+
 def hit_rule(rule, pv: str, pvb: str = "") -> bool:
     return any(hit(t, pv, pvb) for t in trigs(rule))
 
@@ -98,6 +111,7 @@ class Dojim:
         self.on_sent = None                           # yuborilganda: on_sent(hodisa) — «✅ Yuborildi» xabari
         self._fd: set = set()
         self._fd_ts = 0
+        self._move_ts = -MOVE_EVERY
 
     # ------------------------------------------------------------ qoidalar
     def rules(self) -> list:
@@ -156,9 +170,12 @@ class Dojim:
         """Bir aylanish: ro'yxat → yangi lidlar (📣 Push uchun) → egasining matni → vaqti kelgan qadamlar."""
         acc = self.pusher.account()
         now = int(self.clock())
+        sess = self.hub.session(acc)
+        if not self.db.flag("dojim_t2_moved") and now - self._move_ts >= MOVE_EVERY:
+            self._move_ts = now
+            await self._move_t2(sess)
         rules = {r["id"]: r for r in self.rules()}
         live = [r for r in rules.values() if self.ready(r, acc)]
-        sess = self.hub.session(acc)
         rows = await sess.chats("all", pv=bool(live))
         if now - self._fd_ts >= FD_EVERY or self._fd_ts > now:
             self._fd, self._fd_ts = await self.pusher.fd_chats(sess), now
@@ -223,9 +240,16 @@ class Dojim:
                     self._set(key, "answered", "javob yozildi" if row is not None else "ro'yxatda ko'rinmadi")
                     out["answered"] += 1
                     continue
-            tid, texts = (rule["tid"], bool(rule["tpl_texts"])) if state == "wait1" else (rule["tid2"], True)
             try:
-                await sess.send_template(p["chat"], tid, step_key(*key, 1 if state == "wait1" else 2), texts)
+                if state == "wait1":
+                    await sess.send_template(p["chat"], rule["tid"], step_key(*key, 1), bool(rule["tpl_texts"]))
+                elif rule["text2"]:                       # oddiy xabar, shablonsiz
+                    text = text2_of(rule)
+                    if not text:
+                        raise CrmError("2-matn ochilmadi (bot tokeni o'zgargan) — qoidada 💬 2-matnni qayta yozing")
+                    await sess.send_text(p["chat"], text, step_key(*key, 2))
+                else:                                     # eski: DOJIM shabloni (hali ko'chirilmagan)
+                    await sess.send_template(p["chat"], rule["tid2"], step_key(*key, 2), True)
             except CrmError as exc:
                 self._set(key, "failed", str(exc)[:160])
                 out["failed"] += 1
@@ -235,7 +259,7 @@ class Dojim:
             sent_ev.append({"key": f"{p['rid']}x{1 if state == 'wait1' else 2}", "chat": p["chat"],
                             "code": self.codes.get(p["chat"], ""), "rule": rule, "step": 1 if state == "wait1" else 2})
             if state == "wait1":
-                nxt = "wait2" if rule["tid2"] else "done"
+                nxt = "wait2" if has2(rule) else "done"
                 self.db.run("UPDATE dojim_chats SET sent1=?, due2=?, state=? WHERE acc_id=? AND chat=? AND t0=?",
                             (sent, sent + (rule["tpl_wait"] or 0) + rule["d2"] * 60, nxt, *key))   # ⛓ — zanjir tugagach
                 out["sent1"] += 1
@@ -252,6 +276,38 @@ class Dojim:
                 except Exception as exc:
                     log.info("Avto-dojim: «yuborildi» xabari (%s)", type(exc).__name__)
         return out
+
+    async def _move_t2(self, sess) -> None:
+        """Eski versiya 2-matnni CRM'dagi «DOJIM» papkasiga shablon qilib qo'ygan — matni olinib bazaga (shifrlangan),
+        shablonlar va papka CRM'dan o'chiriladi (egasi, 2026-12-09: «avto dojim deb shablon qo'shilib qolibdi»).
+        Bir marta; ulgurmasa — keyinroq qayta."""
+        tok = NO_PIN.set(True)
+        try:
+            if not any(f.get("name") == FOLDER and not f.get("team") for f in await sess.folders()):
+                self.db.run("UPDATE dojim_rules SET tid2='' WHERE tid2!='' AND text2!=''")
+                self.db.set("dojim_t2_moved", "1")
+                return
+            tpls = {t["id"]: t["ru"] or t["uz"] for t in await sess.templates(FOLDER)}
+            for r in self.rules():
+                if r["tid2"] and not r["text2"]:
+                    text = tpls.get(r["tid2"], "")
+                    self.db.run("UPDATE dojim_rules SET text2=?, tid2='' WHERE id=?",
+                                (seal_text(text) if text.strip() else "", r["id"]))   # topilmasa — 2-qadam yo'q
+            for tid in tpls:
+                try:
+                    await sess.tpl_off(tid)
+                except CrmError as exc:
+                    if exc.status != 404:
+                        raise
+            await sess.folder_remove(FOLDER)
+            self.db.set("dojim_t2_moved", "1")
+            log.info("Avto-dojim: 2-matnlar CRM shablonidan ko'chirildi, DOJIM papkasi o'chirildi")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.info("Avto-dojim: DOJIM papkasi hali ko'chirilmadi (%s)", type(exc).__name__)
+        finally:
+            NO_PIN.reset(tok)
 
     def _set(self, key: tuple, state: str, why: str) -> None:
         self.db.run("UPDATE dojim_chats SET state=?, why=? WHERE acc_id=? AND chat=? AND t0=?", (state, why, *key))

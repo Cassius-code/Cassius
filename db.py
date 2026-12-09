@@ -454,6 +454,7 @@ CREATE TABLE IF NOT EXISTS dojim_rules (
     text2 TEXT NOT NULL DEFAULT '', tid2 TEXT NOT NULL DEFAULT '', acc_id INTEGER NOT NULL DEFAULT 0,
     off INTEGER NOT NULL DEFAULT 0, created_ts INTEGER NOT NULL DEFAULT 0,
     tpl_wait INTEGER NOT NULL DEFAULT 0,            -- ⛓ zanjir: birinchi qismidan oxirgisigacha (soniya)
+    -- text2 — 2-matn, shifrlangan («t1:», crm.seal_text); tid2 — eski: CRM'dagi DOJIM shabloni (bot o'zi ko'chiradi)
     trig_ru TEXT NOT NULL DEFAULT ''                -- 🌐 matningizning CRM'dagi ruscha ko'rinishi (CRM o'girsa)
 );
 -- ⏱ har lid: qaysi qoida, qachon (xabar matni yozilmaydi — faqat chat ID va vaqtlar)
@@ -503,7 +504,8 @@ class Database:
         self.conn.execute("PRAGMA secure_delete=ON")
         n = 0
         for sql in ("UPDATE crm_pushes SET title='' WHERE title!=''",
-                    "UPDATE dojim_rules SET tpl_title='', text2='' WHERE tpl_title!='' OR text2!=''",
+                    "UPDATE dojim_rules SET tpl_title='' WHERE tpl_title!=''",
+                    "UPDATE dojim_rules SET text2='' WHERE text2!='' AND text2 NOT LIKE 't1:%'",   # shifrlangani qoladi
                     "UPDATE tpl_import SET folder='' WHERE folder!=''"):
             n += self.conn.execute(sql).rowcount
         if n:

@@ -9,9 +9,9 @@ import time
 from datetime import datetime
 
 from . import ui
-from .crm import NO_PIN
+from .crm import NO_PIN, seal_text
 from .context import tr
-from .crm_dojim import FAST, FOLDER, MIN_TRIG, SLOW, hit, norm, parse_delay, trigs
+from .crm_dojim import FAST, FOLDER, MIN_TRIG, SLOW, has2, hit, norm, parse_delay, text2_of, trigs
 from .panel_crm import (CRM_FIX, KIND_ICON, NAMES_WAIT, PREVIEW_WAIT, TNAME, TPL_PAGE, Brief, _acc_line, _crm_err,
                         _ready, _tpl_kind, all_sections, sec_label)
 from .timeutil import day_start
@@ -21,7 +21,7 @@ log = logging.getLogger("panel_dojim")
 
 WIZ: dict[int, int] = {}                          # kim → yaratilayotgan qoida (qadamma-qadam)
 PICK: dict[int, dict] = Brief(600)                # kim → shablon tanlash ro'yxati (tugmada — tartib raqami)
-T2: dict[str, str] = Brief(60)                    # 2-matn shabloni → matni (bazada yo'q: CRM'dan, bir daqiqaga)
+T2: dict[str, str] = Brief(60)                    # eski: CRM'dagi DOJIM shabloni → matni (bot ko'chirguncha)
 NAMES_TRY = [-1e9]
 SOON = 20                                         # bosh menyu: nom unutilishiga shuncha qolganda — fonda yangilanadi
 MENU_MAX = 5                                      # bosh menyuda shuncha kutayotgan lid
@@ -54,7 +54,8 @@ async def _names(ctx, rules, force: bool = False, soon: bool = False) -> bool:
     olinib, faqat xotirada turadi. soon — unutilishiga oz qolganlari ham (bosh menyu nom yo'qolib-chiqib turmasin).
     -> 2-matnlar CRM'dan olindimi."""
     need1 = any(x["tid"] and (x["tid"] not in TNAME or soon and TNAME.left(x["tid"]) < SOON) for x in rules)
-    need2 = any(x["tid2"] and (x["tid2"] not in T2 or soon and T2.left(x["tid2"]) < SOON) for x in rules)
+    need2 = any(x["tid2"] and not x["text2"] and (x["tid2"] not in T2 or soon and T2.left(x["tid2"]) < SOON)
+                for x in rules)
     if not (need1 or need2) or ctx.crm is None or not ctx.db.get("crm_bot") or ctx.crm.client_of(ctx.crm_pusher.account()) is None:
         return not need2
     if not force and time.monotonic() - NAMES_TRY[0] < (30 if soon else 60):   # CRM javob bermasa — ekran har safar kutmasin
@@ -89,7 +90,7 @@ def _wait(r: Req, sec: int) -> str:
 
 
 def _t2(r: Req, x, n: int = 24) -> str:
-    t = T2.get(x["tid2"])
+    t = text2_of(x) or T2.get(x["tid2"])
     return f"«{_short(t, n)}»" if t else r.L("matn", "текст")
 
 
@@ -97,7 +98,7 @@ def summary(r: Req, x) -> str:
     """«matn» → ⏱ 10–20 daq → 🎬 «shablon» → javob bo'lmasa ⏱ 60 daq → ✏️ «matn»"""
     out = f"«{_short(x['trig'])}» → ⏱ {_mins(r, x['d1_lo'], x['d1_hi'])} → "
     out += _tname(r, x) if x["tid"] else r.L("⚠️ shablon tanlanmagan", "⚠️ шаблон не выбран")
-    if x["tid2"]:
+    if has2(x):
         out += r.L(" → javob bo'lmasa ", " → нет ответа ") + f"⏱ {_mins(r, x['d2'])} → ✏️ {_t2(r, x)}"
     return out
 
@@ -328,7 +329,7 @@ async def _card(ctx, r: Req, rid: int, act: str = "", note: str = ""):
              + (r.L(f" · oxirgi qismi ~{_wait(r, x['tpl_wait'])} keyin", f" · последняя часть через ~"
                     f"{_wait(r, x['tpl_wait'])}") if x["tid"] and x["tpl_wait"] else ""),
              (f"✏️ {r.L('Javob bo‘lmasa', 'Нет ответа')} — <b>{_mins(r, x['d2'])}</b> "
-              + r.L("dan keyin", "спустя") + f": <i>{_t2(r, x, 300)}</i>") if x["tid2"] else
+              + r.L("dan keyin", "спустя") + f": <i>{_t2(r, x, 300)}</i>") if has2(x) else
              r.L("✏️ 2-qadam yo'q (javob bo'lmasa — hech narsa)", "✏️ 2-го шага нет (без ответа — ничего)"),
              f"{r.L('Holat', 'Состояние')}: " + ("⏸ " + r.L("to'xtatilgan", "на паузе") if x["off"] else
                                                 "✅ " + r.L("ishlayapti", "работает") if dj.ready(x, acc) else
@@ -345,7 +346,7 @@ async def _card(ctx, r: Req, rid: int, act: str = "", note: str = ""):
             + ([(r.L("✖️ Ruschasiz", "✖️ Без русского"), f"xd:r:{rid}:rux")] if x["trig_ru"] else []),
             [(r.L("⏱ Vaqt", "⏱ Время"), f"xd:r:{rid}:d1"), (r.L("📎 Shablon", "📎 Шаблон"), f"xd:r:{rid}:p")],
             [(r.L("💬 2-matn", "💬 2-й текст"), f"xd:r:{rid}:m2")]]
-    if x["tid2"]:
+    if has2(x):
         rows.append([(r.L("⏱ 2-vaqt", "⏱ 2-е время"), f"xd:r:{rid}:d2"),
                      (r.L("✖️ 2-qadamsiz", "✖️ Без 2-го шага"), f"xd:r:{rid}:x2")])
     rows.append([(r.L("▶️ Yoqish", "▶️ Включить") if x["off"] else r.L("⏸ To'xtatish", "⏸ Пауза"), f"xd:r:{rid}:t"),
@@ -413,9 +414,10 @@ def _ask_t2(r: Req, rid: int, wizard: bool = False):
     rows = [[(r.L("⏭ Kerak emas — tayyor", "⏭ Не нужно — готово"), f"xd:r:{rid}:x2w")]] if wizard else []
     rows.append([(r.L("✖️ Bekor qilish", "✖️ Отмена"), f"xd:r:{rid}")])
     return ui.join(title("💬", r.L("JAVOB BO'LMASA", "ЕСЛИ НЕТ ОТВЕТА"), r.L("4-qadam · ixtiyoriy", "шаг 4 · по желанию")),
-                   "", card([r.L("Shablondan keyin lid javob bermasa — qanday matn yuborilsin? Yozing: lidga aynan shunday "
-                                 "ketadi (tarjimasiz).", "Если после шаблона лид не ответит — какой текст отправить? "
-                                 "Напишите: лиду уйдёт ровно так (без перевода).")])), kb(*rows)
+                   "", card([r.L("Shablondan keyin lid javob bermasa — qanday matn yuborilsin? Yozing: lidga oddiy xabar "
+                                 "bo'lib, aynan shunday ketadi (tarjimasiz). CRM'da shablon yaratilmaydi.",
+                                 "Если после шаблона лид не ответит — какой текст отправить? Напишите: лиду уйдёт обычным "
+                                 "сообщением, ровно так (без перевода). Шаблон в CRM не создаётся.")])), kb(*rows)
 
 
 def _ask_d2(r: Req, rid: int):
@@ -437,11 +439,14 @@ async def trig_in(ctx, r: Req, rid: str = "0", ru: str = ""):
         return r.L(f"⚠️ Matn {MIN_TRIG}–1000 belgi bo'lsin", f"⚠️ Текст — от {MIN_TRIG} до 1000 символов")
     n = int(rid) if str(rid).isdigit() else 0
     old = ctx.dojim.rule(n) if n else None
-    if old is not None and old["tid2"]:
-        if old["tid2"] not in T2 and not await _names(ctx, [old], force=True):
-            return r.L("⚠️ CRM'dan 2-matnni olib bo'lmadi (tekshirish uchun kerak) — birozdan keyin qayta yozing",
-                       "⚠️ Не удалось получить 2-й текст из CRM (нужен для проверки) — напишите ещё раз чуть позже")
-        if hit(text, T2.get(old["tid2"], "")):
+    if old is not None and has2(old):
+        t2 = text2_of(old)
+        if not t2 and old["tid2"]:                      # eski: DOJIM shabloni — matni CRM'dan
+            if old["tid2"] not in T2 and not await _names(ctx, [old], force=True):
+                return r.L("⚠️ CRM'dan 2-matnni olib bo'lmadi (tekshirish uchun kerak) — birozdan keyin qayta yozing",
+                           "⚠️ Не удалось получить 2-й текст из CRM (нужен для проверки) — напишите ещё раз чуть позже")
+            t2 = T2.get(old["tid2"], "")
+        if hit(text, t2):
             return LOOP_ERR(r)
     ui.WAIT.pop(r.uid, None)
     if old is not None and ru:
@@ -485,19 +490,10 @@ async def text2_in(ctx, r: Req, rid: str = "0"):
         return r.L("⚠️ Qoida topilmadi", "⚠️ Правило не найдено")
     if any(hit(t, text) for t in trigs(x)):
         return LOOP_ERR(r)
-    tok = NO_PIN.set(True)
-    try:
-        s = ctx.crm.session(ctx.crm_pusher.account())
-        folder = await asyncio.wait_for(s.ensure_folder(FOLDER), PREVIEW_WAIT)
-        name = f"Dojim {n} · " + " ".join(text.split())[:60]
-        tid = await asyncio.wait_for(s.add_template(folder, name, "text", None, "", text), PREVIEW_WAIT)
-    except Exception as exc:
-        return _crm_err(r, exc) + r.L(" — matn CRM'ga qo'shilmadi, qayta yozing", " — текст не добавлен в CRM, напишите ещё раз")
-    finally:
-        NO_PIN.reset(tok)
-    await _drop_t2(ctx, x)
-    ctx.db.run("UPDATE dojim_rules SET text2='', tid2=? WHERE id=?", (tid, n))
-    T2[tid] = text
+    # egasi (2026-12-09): «shablon qilmasdan» — CRM'da shablon yaratilmaydi: matn bot bazasida, shifrlangan; lidga
+    # oddiy xabar bo'lib, aynan shunday ketadi
+    await _drop_t2(ctx, x)                              # eski DOJIM shabloni bo'lsa — CRM'dan o'chadi
+    ctx.db.run("UPDATE dojim_rules SET text2=?, tid2='' WHERE id=?", (seal_text(text), n))
     ui.WAIT.pop(r.uid, None)
     if WIZ.get(r.uid) == n:
         return _ask_d2(r, n)

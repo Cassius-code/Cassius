@@ -18,9 +18,11 @@ import asyncio
 import base64
 import contextvars
 import hashlib
+import hmac
 import json
 import logging
 import os
+import secrets
 import uuid
 from html.parser import HTMLParser
 from urllib.parse import quote, urljoin, urlsplit
@@ -64,6 +66,39 @@ def unseal(blob: str) -> str:
     except Exception:
         return ""
     return pin if len(pin) == 6 and pin.isdigit() else ""
+
+
+# ⏱ Avto-dojim 2-matni (egasi, 2026-12-09: «shablon qilmasdan qilsa bo'lmaydimi») — CRM'da shablon emas, bot bazasida;
+# ochiq yozilmaydi (egasi: «server va GitHub'da ko'rinmasin»): bot tokenidan olingan kalit bilan shifrlanadi
+# (HMAC-SHA256 oqimi + tekshiruv belgisi). Token o'zgarsa — ochilmaydi (bo'sh), matn qayta yoziladi.
+def _text_keys() -> tuple[bytes, bytes]:
+    base = hashlib.sha256(("rdcontrol-dojim-text:" + (os.environ.get("BOT_TOKEN") or "")).encode()).digest()
+    return hmac.new(base, b"enc", hashlib.sha256).digest(), hmac.new(base, b"mac", hashlib.sha256).digest()
+
+
+def _stream(key: bytes, nonce: bytes, n: int) -> bytes:
+    return b"".join(hmac.new(key, nonce + i.to_bytes(4, "big"), hashlib.sha256).digest() for i in range((n + 31) // 32))
+
+
+def seal_text(text: str) -> str:
+    ek, mk = _text_keys()
+    nonce, data = secrets.token_bytes(16), text.encode()
+    ct = bytes(a ^ b for a, b in zip(data, _stream(ek, nonce, len(data))))
+    return "t1:" + base64.b64encode(nonce + hmac.new(mk, nonce + ct, hashlib.sha256).digest()[:16] + ct).decode()
+
+
+def unseal_text(blob: str) -> str:
+    if not (blob or "").startswith("t1:"):
+        return ""
+    try:
+        raw = base64.b64decode(blob[3:])
+        nonce, tag, ct = raw[:16], raw[16:32], raw[32:]
+        ek, mk = _text_keys()
+        if len(nonce) != 16 or not hmac.compare_digest(tag, hmac.new(mk, nonce + ct, hashlib.sha256).digest()[:16]):
+            return ""
+        return bytes(a ^ b for a, b in zip(ct, _stream(ek, nonce, len(ct)))).decode()
+    except Exception:
+        return ""
 
 
 class CrmError(Exception):
@@ -462,6 +497,10 @@ class CrmSession:
         j = await self.call("POST", "/chats/tpl/folders", js={"name": name})
         return (j.get("name") if isinstance(j, dict) else None) or name
 
+    async def folder_remove(self, name: str) -> None:
+        """Papkani o'chirish — CRM'ning o'z «Удалить папку»i."""
+        await self.call("POST", "/chats/tpl/folders/remove", js={"name": name})
+
     async def templates(self, folder: str = PUSH_FOLDER) -> list[dict]:
         html = await self.call("GET", "/chats/tpl/feed?topic=" + quote(folder, safe=""), text=True)
         return parse_templates(html)
@@ -572,6 +611,28 @@ class CrmSession:
                 last = exc
                 continue
             self._plain[texts] = plain
+            return
+        raise last
+
+
+    async def send_text(self, chat: str, text: str, key: str) -> None:
+        """Oddiy xabar — xodim chatda yozib yuborgandek, shablonsiz (egasi, 2026-12-09). Aynan egasi yozgani ketadi:
+        tarjimali chatda o'zbekchasi ham shu matn (xodim o'zi tahrirlagandek), tarjimasiz chatda — o'zi. CRM 409/422
+        desa — boshqa yo'l, o'z kaliti bilan (rad etilgani yuborilmagan — ikki marta ketmaydi)."""
+        path = f"/chats/{quote(str(chat), safe='')}/send"
+        first = self._plain.get("text", False)
+        last = CrmError("CRM rad etdi")
+        for plain in [first] + [w for w in (False, True) if w != first]:
+            k = key if plain is False else str(uuid.uuid5(uuid.NAMESPACE_URL, f"{key}:plain:{plain}"))
+            try:
+                await self.call("POST", path, js={"text_ru": text, "text_uz": None if plain else text, "edited": not plain,
+                                                  "plain": plain, "reply_to": None, "key": k, "draft_at": 0})
+            except CrmError as exc:
+                if exc.status not in REFUSED:
+                    raise
+                last = exc
+                continue
+            self._plain["text"] = plain
             return
         raise last
 

@@ -639,11 +639,16 @@ ko'rishi kerak bo'ladi».
    oxirgi qismi qachon ketishini biladi (kartada: «oxirgi qismi ~3 daq keyin»). 2-matn vaqti zanjir tugagandan keyin
    hisoblanadi; zanjirning keyingi qismlari (bizniki) «javob» yoki «matningiz» deb olinmaydi; zanjir qismlarining
    matnida sizning matningiz bo'lsa — qabul qilinmaydi.
-4. **💬 Javob bo'lmasa — matn** (ixtiyoriy, «⏭ Kerak emas»): bot uni CRM'dagi alohida «DOJIM» papkasiga shablon qilib
-   qo'shadi (📎 Shablonlar'da ko'rinmaydi), tarjimasiz — aynan siz yozgandek ketadi.
+4. **💬 Javob bo'lmasa — matn** (ixtiyoriy, «⏭ Kerak emas»): lidga **oddiy xabar** bo'lib ketadi — xodim chatda yozib
+   yuborgandek (`/chats/<c>/send`), tarjimasiz, aynan siz yozgandek (tarjimali chatda o'zbekchasi ham shu matn;
+   tarjimasiz chatda — CRM 409 desa — o'zi). **CRM'da shablon yaratilmaydi** (egasi, 2026-12-09: «avto dojim deb shablon
+   qo'shilib qolibdi, shablon qilmasdan qilsa bo'lmaydimi»). Matn bot bazasida **shifrlangan** (`dojim_rules.text2`,
+   «t1:», bot tokenidan olingan kalit, HMAC-SHA256) — bazada, zaxira nusxada va GitHub'da ochiq ko'rinmaydi; bot
+   tokeni o'zgarsa ochilmaydi — 2-matnni qayta yozasiz (⏱ ekranida sababi). Oldingi versiya qo'ygan «DOJIM» papkasi:
+   bot bir marta matnlarni olib (shifrlab), DOJIM shablonlari va papkasini CRM'dan o'zi o'chiradi (ulgurmasa — 10
+   daqiqada bir qayta; `dojim_t2_moved`).
 5. **⏱ Qachon matn** — shablondan necha daqiqa keyin (30 / 60 / 120 yoki yozasiz).
-Karta: har qismini o'zgartirish, ⏸ to'xtatish / ▶️ yoqish, ✖️ 2-qadamsiz, 🗑 o'chirish (DOJIM matni CRM'dan ham
-o'chadi). Bot yuboradigan shablon yoki matn ichida sizning matningiz bo'lsa — qabul qilinmaydi (bot uni sizniki deb
+Karta: har qismini o'zgartirish, ⏸ to'xtatish / ▶️ yoqish, ✖️ 2-qadamsiz, 🗑 o'chirish. Bot yuboradigan shablon yoki matn ichida sizning matningiz bo'lsa — qabul qilinmaydi (bot uni sizniki deb
 o'ylab, qayta-qayta yuborib qo'ymasin). Bir nechta qoida bo'lishi mumkin. ⏱ ekranida: 🟢 ishlayapti (oxirgi tekshiruv),
 ⏳ nechta lid kutilmoqda, bugun nechta shablon / matn ketdi, nechtasi javob berdi, ✖️ yuborilmaganlar sababi bilan.
 
@@ -656,8 +661,8 @@ undan keyin lid kodi, belgilangan shablon nomi va nechida yuborilishi tursa bo'l
 ```
 Kutayotgan lid yo'q bo'lsa — faqat birinchi qator; 5 tadan ko'p bo'lsa — «… yana N ta». Muammo bo'lsagina ⚠️ qatori
 (CRM xatosi / «14:20 dan beri tekshirmadi» / «CRM ulanmagan»). Qoida yo'q — karta yo'q. Lid kodi — CRM ro'yxatidagi
-«код» (`data-code`), faqat xotirada (bot qayta ishga tushsa — birinchi tekshiruvgacha «…»). Shablon nomi va 2-matn —
-CRM'dan, xotirada 1 daqiqa; menyu ochiq turganda bot ularni fonda yangilab turadi (menyu kutib qolmaydi).
+«код» (`data-code`), faqat xotirada (bot qayta ishga tushsa — birinchi tekshiruvgacha «…»). Shablon nomi — CRM'dan,
+xotirada 1 daqiqa (2-matn — botning o'zida, shifrlangan); menyu ochiq turganda bot ularni fonda yangilab turadi (menyu kutib qolmaydi).
 
 **✅ Yuborildi** (egasi, 2026-12-09: «yuborilgan — yuborildi deb xabar kelsin lid kodi bilan; OK ni bosganimda xabar
 o'chib ketsin»): shablon yoki 2-matn ketgach 🤝 Sheriklar'dagi har 👑 xo'jayinga «✅ Yuborildi · lid 4821» va nima
@@ -700,8 +705,9 @@ kerak). ✖️ Ruschasiz — olib tashlanadi.
 Egasi (2026-12-09): «serverga va senga shablonlar ko'rinmasin — bu shaxsiy mulk, bilimlar hisoblanadi»; «bot shablon
 so'raganimda qisqa soniyaga ko'rsin va esidan chiqarsin, bazada ham qolib ketmasin, ammo CRM'da yo'qolib qolmasin».
 - Shablonlar (fayli, matni, nomi) CRM'da turadi. Bot bazasida faqat raqami (ID), turi va vaqtlar: 📣 Push nomi
-  (`crm_pushes.title`), ⏱ Avto-dojim shablon nomi va 2-matni (`dojim_rules.tpl_title`, `text2`), 📥 guruh bo'limi nomi
-  (`tpl_import.folder`) — bo'sh.
+  (`crm_pushes.title`), ⏱ Avto-dojim shablon nomi (`dojim_rules.tpl_title`), 📥 guruh bo'limi nomi
+  (`tpl_import.folder`) — bo'sh. ⏱ 2-matn — shablon emas, bot bazasida shifrlangan (`text2`, «t1:»; ochiq yozilgan eski
+  qiymat bo'lsa — o'chadi).
 - Ekran ochilganda nom CRM'dan olinadi va **bir daqiqa** xotirada turadi, keyin unutiladi (`Brief`); ochiq ro'yxat
   (tugmalar uchun) — 10 daqiqa. CRM javob bermasa (15 soniya) — nom o'rnida «📄 shablon» / «matn», № va turi; Push va
   Avto-dojim baribir ishlaydi (ular ID bilan yuboradi). 👁 Ko'rish va ✍️ guruhdan ko'chirish — fayl faqat sizga
