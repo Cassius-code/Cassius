@@ -30,7 +30,8 @@ FOLDER = "DOJIM"               # 2-qadam matnlari — CRM'dagi alohida papka (�
 MIN_TRIG = 8                   # egasining matni kamida shuncha harf (qisqasi boshqa xabarlarga ham mos kelib qoladi)
 FRESH = 30 * 60                # bot shundan eski xabarni «hozir yozildi» deb olmaydi (qayta ishga tushganda)
 LATE = 6 * 3600                # qadam vaqtidan shuncha o'tib ketgan bo'lsa (bot/CRM ishlamagan) — yuborilmaydi
-FAST, SLOW = 60, 600           # qoida bor — har daqiqada; yo'q — 10 daqiqada (yangi lidlarni bilish uchun)
+FAST, SLOW = 20, 600           # qoida bor — har 20 soniyada (lid tez javob yozsa ham matningiz ko'rinsin, egasi
+                               # 2026-12-09: «ketmadi, mening xabarimdan keyin lid yozgandi»); yo'q — 10 daqiqada
 FD_EVERY = 300                 # FD ro'yxati shuncha soniyada bir
 OWN_GAP = 90                   # botning o'zi yuborgani (Push yoki dojim) CRM'da shuncha soniya ichida ko'rinadi: undan
                                # keyingi xabar — odamniki (kattaroq bo'lsa, Push'dan keyin tez yozilgan matn tanilmaydi)
@@ -63,6 +64,16 @@ def hit(trig: str, pv: str, pvb: str = "") -> bool:
     return False
 
 
+def trigs(rule) -> list[str]:
+    """Qoidaning matnlari: o'zingiz yozgani va CRM'dagi ruscha ko'rinishi (CRM o'zbekcha matnni ruschaga o'giradi —
+    ro'yxatda ruschasi ko'rinadi; egasi, 2026-12-09)."""
+    return [t for t in (rule["trig"], rule["trig_ru"]) if t and t.strip()]
+
+
+def hit_rule(rule, pv: str, pvb: str = "") -> bool:
+    return any(hit(t, pv, pvb) for t in trigs(rule))
+
+
 def parse_delay(text: str) -> tuple[int, int] | None:
     """«10-20» → (10, 20) tasodifiy; «15» → (15, 15); daqiqa, 1–1440."""
     nums = [int(x) for x in re.findall(r"\d+", text or "")][:2]
@@ -83,6 +94,8 @@ class Dojim:
         self.clock, self._sleep = clock, sleep
         self.last_ok = 0
         self.last_error = ""
+        self.codes: dict[str, str] = {}               # chat → lid kodi (faqat xotirada, ro'yxatdan)
+        self.on_sent = None                           # yuborilganda: on_sent(hodisa) — «✅ Yuborildi» xabari
         self._fd: set = set()
         self._fd_ts = 0
 
@@ -152,6 +165,10 @@ class Dojim:
         fd = self._fd
         self.pusher.note_seen(acc, rows, fd, now)
         by = {r["chat"]: r for r in rows}
+        if len(self.codes) > 5000:
+            self.codes = {}
+        self.codes.update({r["chat"]: r["code"] for r in rows if r.get("code")})
+        sent_ev: list[dict] = []
         out = {"new": 0, "sent1": 0, "sent2": 0, "answered": 0, "failed": 0}
         busy = {r["chat"] for r in self.db.all("SELECT chat FROM dojim_chats WHERE acc_id=? AND state IN "
                                                 "('wait1','wait2')", (acc,))}
@@ -167,7 +184,7 @@ class Dojim:
             if not live or not r.get("out") or r["chat"] in busy or r["chat"] in fd or r["at"] < now - FRESH \
                     or r["at"] <= ours.get(r["chat"], -OWN_GAP) + OWN_GAP:
                 continue
-            rule = next((x for x in live if hit(x["trig"], r.get("pv", ""), r.get("pvb", ""))), None)
+            rule = next((x for x in live if hit_rule(x, r.get("pv", ""), r.get("pvb", ""))), None)
             if rule is None:
                 continue
             due = r["at"] + random.randint(rule["d1_lo"] * 60, rule["d1_hi"] * 60)
@@ -177,8 +194,8 @@ class Dojim:
         for r in rows:                                    # qisqa ko'rinish shu yerda tashlanadi
             r.pop("pv", None)
             r.pop("pvb", None)
-        for p in self.db.all("SELECT * FROM dojim_chats WHERE acc_id=? AND state IN ('wait1','wait2') ORDER BY due1",
-                             (acc,)):
+        for p in self.db.all("SELECT rowid AS rid, * FROM dojim_chats WHERE acc_id=? AND state IN ('wait1','wait2') "
+                             "ORDER BY due1", (acc,)):
             rule = rules.get(p["rule_id"])
             state, due = p["state"], p["due1"] if p["state"] == "wait1" else p["due2"]
             if now < due:
@@ -215,6 +232,8 @@ class Dojim:
                 log.warning("Avto-dojim %s → %s: %s", acc, p["chat"], exc)
                 continue
             sent = int(self.clock())
+            sent_ev.append({"key": f"{p['rid']}x{1 if state == 'wait1' else 2}", "chat": p["chat"],
+                            "code": self.codes.get(p["chat"], ""), "rule": rule, "step": 1 if state == "wait1" else 2})
             if state == "wait1":
                 nxt = "wait2" if rule["tid2"] else "done"
                 self.db.run("UPDATE dojim_chats SET sent1=?, due2=?, state=? WHERE acc_id=? AND chat=? AND t0=?",
@@ -226,6 +245,12 @@ class Dojim:
                 out["sent2"] += 1
         self.db.run("DELETE FROM dojim_chats WHERE state NOT IN ('wait1','wait2') AND t0<?", (now - KEEP_DAYS * 86400,))
         self.last_ok, self.last_error = now, ""
+        for ev in sent_ev:                                # «✅ Yuborildi» — lid kodi bilan (egasi, 2026-12-09)
+            if self.on_sent is not None:
+                try:
+                    self.on_sent(ev)
+                except Exception as exc:
+                    log.info("Avto-dojim: «yuborildi» xabari (%s)", type(exc).__name__)
         return out
 
     def _set(self, key: tuple, state: str, why: str) -> None:

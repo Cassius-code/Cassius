@@ -453,7 +453,8 @@ CREATE TABLE IF NOT EXISTS dojim_rules (
     tpl_kind TEXT NOT NULL DEFAULT '', tpl_texts INTEGER NOT NULL DEFAULT 0, d2 INTEGER NOT NULL DEFAULT 60,
     text2 TEXT NOT NULL DEFAULT '', tid2 TEXT NOT NULL DEFAULT '', acc_id INTEGER NOT NULL DEFAULT 0,
     off INTEGER NOT NULL DEFAULT 0, created_ts INTEGER NOT NULL DEFAULT 0,
-    tpl_wait INTEGER NOT NULL DEFAULT 0             -- ⛓ zanjir: birinchi qismidan oxirgisigacha (soniya)
+    tpl_wait INTEGER NOT NULL DEFAULT 0,            -- ⛓ zanjir: birinchi qismidan oxirgisigacha (soniya)
+    trig_ru TEXT NOT NULL DEFAULT ''                -- 🌐 matningizning CRM'dagi ruscha ko'rinishi (CRM o'girsa)
 );
 -- ⏱ har lid: qaysi qoida, qachon (xabar matni yozilmaydi — faqat chat ID va vaqtlar)
 CREATE TABLE IF NOT EXISTS dojim_chats (

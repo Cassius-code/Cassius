@@ -144,6 +144,8 @@ async def amain() -> None:
     dojim = Dojim(db, tz, crm, crm_pusher)              # ⏱ Avto-dojim (va yangi lidlarni bilish — 📣 Push uchun)
     ctx = Ctx(cfg=cfg, db=db, tz=tz, bot=bot, notifier=notifier, tracker=tracker, att=att, userbot=userbot,
               pool=pool, pusher=pusher, crm=crm, crm_pusher=crm_pusher, dojim=dojim)
+    from .panel_dojim import on_sent as dojim_sent
+    dojim.on_sent = lambda ev: dojim_sent(ctx, ev)       # ⏱ «✅ Yuborildi» — lid kodi bilan, «👌 OK» — o'chadi
 
     watch = ConflictWatch(notifier)
     logging.getLogger("aiogram.dispatcher").addHandler(watch)

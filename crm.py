@@ -106,7 +106,8 @@ class _Rows(HTMLParser):
     """Chatlar ro'yxati: <a class="crow" data-chat data-at data-unread> belgilari va oxirgi xabar kimniki (✓ belgisi —
     bizniki). Oxirgi xabarning qisqa ko'rinishi faqat ⏱ Avto-dojim so'rasa olinadi (pv=True): egasining matni bilan
     solishtiriladi va tashlab yuboriladi — hech qayerga yozilmaydi (egasi, 2026-12-09: «faqat shu matnni ko'rishi kerak»).
-    Ism, raqam, teglar o'qilmaydi."""
+    Lid kodi (CRM'dagi «код» — ⏱ «✅ Yuborildi» xabari va bosh menyu uchun) — faqat xotirada. Ism, raqam, teglar
+    o'qilmaydi."""
 
     SKIP = {"tagx", "pk", "un", "pinb"}                     # teglar, belgilar — matn emas
 
@@ -131,7 +132,7 @@ class _Rows(HTMLParser):
             except ValueError:
                 unread = 0
             self.cur = {"chat": d["data-chat"], "at": _ts(d.get("data-at")), "unread": unread,
-                        "pinned": "data-pinned" in d, "out": False}
+                        "pinned": "data-pinned" in d, "out": False, "code": d.get("data-code", "").strip()[:40]}
             if self.want_pv:
                 self.cur.update(pv="", pvb="")
             self.span = self.skip = self.bold = 0

@@ -10,7 +10,8 @@ from datetime import datetime
 
 from . import ui
 from .crm import NO_PIN
-from .crm_dojim import FAST, FOLDER, MIN_TRIG, SLOW, hit, norm, parse_delay
+from .context import tr
+from .crm_dojim import FAST, FOLDER, MIN_TRIG, SLOW, hit, norm, parse_delay, trigs
 from .panel_crm import (CRM_FIX, KIND_ICON, NAMES_WAIT, PREVIEW_WAIT, TNAME, TPL_PAGE, Brief, _acc_line, _crm_err,
                         _ready, _tpl_kind, all_sections, sec_label)
 from .timeutil import day_start
@@ -23,8 +24,9 @@ PICK: dict[int, dict] = Brief(600)                # kim → shablon tanlash ro'y
 T2: dict[str, str] = Brief(60)                    # 2-matn shabloni → matni (bazada yo'q: CRM'dan, bir daqiqaga)
 NAMES_TRY = [-1e9]
 SOON = 20                                         # bosh menyu: nom unutilishiga shuncha qolganda — fonda yangilanadi
-MENU_MAX = 5                                      # bosh menyuda shuncha qoida
+MENU_MAX = 5                                      # bosh menyuda shuncha kutayotgan lid
 _BG: list = [None]                                # fonda nom yangilash (bittadan ortiq emas)
+_TASKS: set = set()                               # «✅ Yuborildi» xabarlari (fonda)
 Q1 = ((5, 10), (10, 20), (20, 40))
 Q2 = (30, 60, 120)
 
@@ -111,75 +113,79 @@ def _hm(ctx, ts: int) -> str:
     return f"{t:%H:%M}" if ts >= day_start(ctx.dojim.clock(), ctx.tz) else f"{t:%d.%m %H:%M}"
 
 
-def _outcome(ctx, r: Req, p) -> str:
-    """Oxirgi ko'rilgan matningizdan keyin nima bo'ldi / bo'ladi."""
-    st = p["state"]
-    if st == "wait1":
-        return r.L(f"⏳ shablon {_hm(ctx, p['due1'])} da ketadi", f"⏳ шаблон уйдёт в {_hm(ctx, p['due1'])}")
-    if st == "wait2":
-        return r.L(f"✅ shablon ketdi · ⏳ matn {_hm(ctx, p['due2'])} da", f"✅ шаблон ушёл · ⏳ текст в {_hm(ctx, p['due2'])}")
-    if st == "done":
-        return r.L("✅ ketdi", "✅ отправлено")
-    if st == "answered":
-        return r.L("✅ shablon ketdi · 💬 javob yozildi", "✅ шаблон ушёл · 💬 ответили")
-    if st == "failed":
-        return r.L("✖️ yuborilmadi", "✖️ не отправлено") + (f" ({_short(p['why'], 60)})" if p["why"] else "")
-    return "⏹ " + (_short(p["why"], 60) if p["why"] else r.L("to'xtatildi", "остановлено"))
+def _code(dj, chat: str) -> str:
+    c = dj.codes.get(chat, "")
+    return f"<code>{h(c)}</code>" if c else "…"
 
 
 async def menu_lines(ctx, r: Req) -> list[str]:
-    """Bosh menyu (egasi, 2026-12-09: «shu kodi bilan nima ketishi ham ko'rinib tursin, bot xabarimni ko'rdimi yo'qmi
-    bilmayapman»): har matningiz → nima ketadi, bugun nechta ko'rdi, oxirgisi bilan nima bo'ldi. Jonli yangilanadi."""
+    """Bosh menyu — qisqa (egasi, 2026-12-09: «bosh menyuda unaqa ko'p xabar bo'lishi shart emas — shuncha ko'rdimi,
+    undan keyin lid kodi, belgilangan shablon nomi va nechida yuborilishi tursa bo'ldi»). Muammo bo'lsagina ⚠️ qatori.
+    Jonli yangilanadi."""
     dj = getattr(ctx, "dojim", None)
     if dj is None:
         return []
-    rules = dj.rules()
+    rules = {x["id"]: x for x in dj.rules()}
     if not rules:
-        return [r.L("⏱ Avto-dojim — qoida yo'q (⏱ Avto-dojim → ➕ Yangi qoida)",
-                    "⏱ Авто-дожим — правил нет (⏱ Авто-дожим → ➕ Новое правило)")]
+        return []
     acc = ctx.crm_pusher.account()
-    shown = rules[:MENU_MAX]
+    now = int(dj.clock())
+    seen = ctx.db.scalar("SELECT COUNT(*) FROM dojim_chats WHERE acc_id=? AND t0>=?", (acc, day_start(now, ctx.tz)))
+    out = [f"⏱ {r.L('Avto-dojim', 'Авто-дожим')} — " + r.L(f"bugun ko'rdi: <b>{seen}</b>", f"сегодня видел: <b>{seen}</b>")]
+    every = FAST if any(dj.ready(x, acc) for x in rules.values()) else SLOW
+    if ctx.crm is None or not ctx.db.get("crm_bot") or ctx.crm.client_of(acc) is None:
+        out.append(r.L("⚠️ CRM ulanmagan — bot matningizni ko'rmaydi", "⚠️ CRM не подключена — бот не видит ваш текст"))
+    elif dj.last_error:
+        out.append(f"⚠️ CRM: {_short(dj.last_error, 80)}")
+    elif dj.last_ok and now - dj.last_ok > every * 2 + 60:
+        out.append(r.L(f"⚠️ {_hm(ctx, dj.last_ok)} dan beri tekshirmadi", f"⚠️ не проверял с {_hm(ctx, dj.last_ok)}"))
+    wait = ctx.db.all("SELECT * FROM dojim_chats WHERE acc_id=? AND state IN ('wait1','wait2') "
+                      "ORDER BY CASE state WHEN 'wait1' THEN due1 ELSE due2 END", (acc,))
+    if not wait:
+        return out
+    used = [rules[p["rule_id"]] for p in wait[:MENU_MAX] if p["rule_id"] in rules]
     bg = _BG[0]
     if bg is None or bg.done():                           # nom yo'q yoki unutilay deb qolgan — fonda CRM'dan
-        _BG[0] = bg = asyncio.create_task(_names(ctx, shown, soon=True))
+        _BG[0] = bg = asyncio.create_task(_names(ctx, used, soon=True))
     try:
         await asyncio.wait_for(asyncio.shield(bg), 2)     # menyu kutib qolmasin: ulgurmasa — keyingi yangilanishda
     except Exception:
         pass
-    now = int(dj.clock())
-    every = FAST if any(dj.ready(x, acc) for x in rules) else SLOW
-    if ctx.crm is None or not ctx.db.get("crm_bot") or ctx.crm.client_of(acc) is None:
-        head = r.L("⚠️ CRM ulanmagan — bot matningizni ko'rmaydi", "⚠️ CRM не подключена — бот не видит ваш текст")
-    elif dj.last_error:
-        head = f"⚠️ CRM: {_short(dj.last_error, 80)}"
-    elif not dj.last_ok:
-        head = r.L("⏳ hali tekshirmadi", "⏳ ещё не проверял")
-    elif now - dj.last_ok > every * 2 + 60:
-        head = r.L(f"⚠️ {_hm(ctx, dj.last_ok)} dan beri tekshirmadi", f"⚠️ не проверял с {_hm(ctx, dj.last_ok)}")
-    else:
-        head = r.L(f"🟢 har daqiqada tekshiradi · oxirgi tekshiruv {_hm(ctx, dj.last_ok)}",
-                   f"🟢 проверяет каждую минуту · последняя проверка {_hm(ctx, dj.last_ok)}") if every == FAST else \
-            r.L(f"🟢 tekshirdi {_hm(ctx, dj.last_ok)}", f"🟢 проверил {_hm(ctx, dj.last_ok)}")
-    out = [f"⏱ {r.L('Avto-dojim', 'Авто-дожим')} — {head}"]
-    today = day_start(now, ctx.tz)
-    for n, x in enumerate(shown, 1):
-        out.append(f"{n}. {_state(ctx, r, x)} {summary(r, x)}")
-        if x["off"]:
+    for p in wait[:MENU_MAX]:
+        x = rules.get(p["rule_id"])
+        if x is None:
             continue
-        seen = ctx.db.scalar("SELECT COUNT(*) FROM dojim_chats WHERE acc_id=? AND rule_id=? AND t0>=?",
-                             (acc, x["id"], today))
-        last = ctx.db.one("SELECT * FROM dojim_chats WHERE acc_id=? AND rule_id=? ORDER BY t0 DESC LIMIT 1",
-                          (acc, x["id"]))
-        if not seen:
-            out.append("    👁 " + r.L("bugun hali ko'rmadi", "сегодня ещё не видел"))
-        else:
-            out.append("    👁 " + r.L(f"bugun ko'rdi: <b>{seen}</b>", f"сегодня видел: <b>{seen}</b>")
-                       + (f" · {r.L('oxirgi matningiz', 'ваш последний текст')} {_hm(ctx, last['t0'])} — "
-                          f"{_outcome(ctx, r, last)}"
-                          if last is not None else ""))
-    if len(rules) > MENU_MAX:
-        out.append(r.L(f"… yana {len(rules) - MENU_MAX} ta — ⏱ Avto-dojim", f"… ещё {len(rules) - MENU_MAX} — ⏱ Авто-дожим"))
+        what = _tname(r, x) if p["state"] == "wait1" else f"✏️ {_t2(r, x)}"
+        due = p["due1"] if p["state"] == "wait1" else p["due2"]
+        out.append(f"• {_code(dj, p['chat'])} — {what} — " + (_hm(ctx, due) if due > now else r.L("hozir", "сейчас")))
+    if len(wait) > MENU_MAX:
+        out.append(r.L(f"… yana {len(wait) - MENU_MAX} ta — ⏱ Avto-dojim", f"… ещё {len(wait) - MENU_MAX} — ⏱ Авто-дожим"))
     return out
+
+
+def on_sent(ctx, ev: dict) -> None:
+    """crm_dojim yubordi — egalarga «✅ Yuborildi» (fonda: tekshiruv kutib qolmasin)."""
+    task = asyncio.create_task(notify_sent(ctx, ev))
+    _TASKS.add(task)
+    task.add_done_callback(_TASKS.discard)
+
+
+async def notify_sent(ctx, ev: dict) -> None:
+    """Egasi (2026-12-09): «yuborilgan — yuborildi deb xabar kelsin lid kodi bilan; OK ni bosganimda xabar o'chib
+    ketsin». Shablon nomi CRM'dan (xotirada, bir daqiqa); bazada faqat kalit (`sent`)."""
+    x = ev["rule"]
+    try:
+        await _names(ctx, [x], force=True)
+    except Exception as exc:
+        log.info("Avto-dojim: nom olinmadi (%s)", type(exc).__name__)
+    code = f"<code>{h(ev['code'])}</code>" if ev.get("code") else ""
+
+    def build():
+        r = Req(uid=0, chat_id=0, level="full", lang="ru" if tr("uz", "ru") == "ru" else "uz")
+        what = _tname(r, x, 60) if ev["step"] == 1 else f"✏️ {_t2(r, x, 60)}"
+        return (f"✅ <b>{r.L('Yuborildi', 'Отправлено')}</b> · {r.L('lid', 'лид')} {code or '…'}\n{what}",
+                kb([(r.L("👌 OK", "👌 OK"), f"qn:dj:{ev['key']}")]))
+    await ctx.notifier.send_keyed(ctx.notifier.owner_ids(), build, key=f"dj:{ev['key']}")
 
 
 @screen("xd", "full")
@@ -213,6 +219,10 @@ async def dojim_home(ctx, r: Req):
                "3) Не ответил — через M минут уходит ещё ваш текст."),
            r.L("Matningizdan keyin o'zingiz yana yozsangiz — bot shu lidga hech narsa yubormaydi.",
                "Если после вашего текста вы напишете ещё — бот этому лиду ничего не отправит."),
+           r.L("🌐 CRM matningizni ruschaga o'girsa — qoidaga uning ruscha ko'rinishini qo'shing (qoida → «🌐 Ruscha»).",
+               "🌐 Если CRM переводит ваш текст на русский — добавьте в правило русский вид (правило → «🌐 Русский»)."),
+           r.L("✅ Yuborilganda — lid kodi bilan xabar keladi; «👌 OK» bossangiz o'chadi.",
+               "✅ Когда отправлено — придёт сообщение с кодом лида; «👌 OK» — удалится."),
            r.L("<i>Bot faqat chatlar ro'yxatidagi oxirgi xabarni matningiz bilan solishtiradi — boshqa hech narsa "
                "o'qilmaydi va saqlanmaydi. FD'dagi lidga hech narsa ketmaydi.</i>",
                "<i>Бот только сравнивает последнее сообщение в списке чатов с вашим текстом — больше ничего не "
@@ -255,6 +265,13 @@ async def _card(ctx, r: Req, rid: int, act: str = "", note: str = ""):
         x = dj.rule(rid)
     elif act == "m":
         return _ask_trig(r, rid)
+    elif act == "ru":
+        return _ask_ru(r, rid)
+    elif act == "rux":
+        ctx.db.run("UPDATE dojim_rules SET trig_ru='' WHERE id=?", (rid,))
+        ui.view(r, f"xd:r:{rid}")
+        x = dj.rule(rid)
+        note = r.L("✅ Ruscha ko'rinishi olib tashlandi", "✅ Русский вид убран")
     elif act == "d1":
         return _ask_d1(r, rid)
     elif act == "p":
@@ -287,6 +304,10 @@ async def _card(ctx, r: Req, rid: int, act: str = "", note: str = ""):
     acc = ctx.crm_pusher.account()
     await _names(ctx, [x])
     lines = [f"💬 {r.L('Matningiz', 'Ваш текст')}: <i>{h(x['trig'][:300])}</i>",
+             f"🌐 {r.L('CRM’dagi ruscha ko‘rinishi', 'Русский вид в CRM')}: "
+             + (f"<i>{h(x['trig_ru'][:300])}</i>" if x["trig_ru"] else
+                r.L("yo'q (CRM matningizni ruschaga o'girsa — «🌐 Ruscha» ni bosing)",
+                    "нет (если CRM переводит ваш текст на русский — нажмите «🌐 Русский»)")),
              f"⏱ {r.L('Keyin', 'Через')}: <b>{_mins(r, x['d1_lo'], x['d1_hi'])}</b>"
              + (r.L(" (tasodifiy)", " (случайно)") if x["d1_hi"] != x["d1_lo"] else ""),
              f"📎 {r.L('Shablon', 'Шаблон')}: " + (f"<b>{_tname(r, x, 200)}</b>"
@@ -307,8 +328,10 @@ async def _card(ctx, r: Req, rid: int, act: str = "", note: str = ""):
     wait = ctx.db.scalar("SELECT COUNT(*) FROM dojim_chats WHERE rule_id=? AND state IN ('wait1','wait2')", (rid,))
     if wait:
         lines.append(r.L(f"⏳ Hozir kutilmoqda: {wait} lid", f"⏳ Сейчас ждут: {wait}"))
-    rows = [[(r.L("✏️ Matn", "✏️ Текст"), f"xd:r:{rid}:m"), (r.L("⏱ Vaqt", "⏱ Время"), f"xd:r:{rid}:d1")],
-            [(r.L("📎 Shablon", "📎 Шаблон"), f"xd:r:{rid}:p"), (r.L("💬 2-matn", "💬 2-й текст"), f"xd:r:{rid}:m2")]]
+    rows = [[(r.L("✏️ Matn", "✏️ Текст"), f"xd:r:{rid}:m"), (r.L("🌐 Ruscha", "🌐 Русский"), f"xd:r:{rid}:ru")]
+            + ([(r.L("✖️ Ruschasiz", "✖️ Без русского"), f"xd:r:{rid}:rux")] if x["trig_ru"] else []),
+            [(r.L("⏱ Vaqt", "⏱ Время"), f"xd:r:{rid}:d1"), (r.L("📎 Shablon", "📎 Шаблон"), f"xd:r:{rid}:p")],
+            [(r.L("💬 2-matn", "💬 2-й текст"), f"xd:r:{rid}:m2")]]
     if x["tid2"]:
         rows.append([(r.L("⏱ 2-vaqt", "⏱ 2-е время"), f"xd:r:{rid}:d2"),
                      (r.L("✖️ 2-qadamsiz", "✖️ Без 2-го шага"), f"xd:r:{rid}:x2")])
@@ -346,6 +369,21 @@ def _ask_trig(r: Req, rid: int):
         ui.cancel_kb(r, f"xd:r:{rid}" if rid else "xd")
 
 
+def _ask_ru(r: Req, rid: int):
+    """CRM o'zbekcha matnni ruschaga o'giradi: xabar ustida ruscha, ostida xira o'zbekcha — chatlar ro'yxatida ruschasi
+    ko'rinadi va bot o'zbekchasini tanimaydi (egasi, 2026-12-09)."""
+    ui.ask(r, "xdtrig", f"xd:r:{rid}", rid=str(rid), ru="1")
+    return ui.join(title("🌐", r.L("RUSCHA KO'RINISHI", "РУССКИЙ ВИД"), r.L("CRM matningizni o'girsa", "если CRM переводит текст")),
+                   "", card([r.L("CRM o'zbekcha matningizni ruschaga o'giradi: xabar ustida ruscha, ostida xira o'zbekcha. "
+                                 "Chatlar ro'yxatida ruschasi ko'rinadi — bot o'zbekchasini tanimaydi.",
+                                 "CRM переводит ваш текст на русский: сверху русский, под ним бледно — оригинал. "
+                                 "В списке чатов виден русский — бот не узнаёт оригинал."),
+                             r.L("CRM'dagi xabaringiz <b>ustidagi ruscha matnni</b> nusxalab shu yerga yuboring — bot "
+                                 "ikkalasini ham taniydi.",
+                                 "Скопируйте <b>русский текст сверху</b> вашего сообщения в CRM и пришлите сюда — бот будет "
+                                 "узнавать оба.")])), ui.cancel_kb(r, f"xd:r:{rid}")
+
+
 def _ask_d1(r: Req, rid: int):
     ui.ask(r, "xdd1", f"xd:r:{rid}", rid=str(rid))
     return ui.join(title("⏱", r.L("QACHON SHABLON", "КОГДА ШАБЛОН"), r.L("2-qadam", "шаг 2")), "", card([
@@ -378,7 +416,7 @@ def _ask_d2(r: Req, rid: int):
 
 # ───────────────────────── javoblar
 @on_input("xdtrig", "full")
-async def trig_in(ctx, r: Req, rid: str = "0"):
+async def trig_in(ctx, r: Req, rid: str = "0", ru: str = ""):
     text = (r.text or "").strip()
     if r.message is not None and not r.message.text:
         return r.L("⚠️ Matnni yozing (media emas)", "⚠️ Напишите текст (не медиа)")
@@ -393,6 +431,10 @@ async def trig_in(ctx, r: Req, rid: str = "0"):
         if hit(text, T2.get(old["tid2"], "")):
             return LOOP_ERR(r)
     ui.WAIT.pop(r.uid, None)
+    if old is not None and ru:
+        ctx.db.run("UPDATE dojim_rules SET trig_ru=? WHERE id=?", (text, n))
+        return await _card(ctx, r, n, note=r.L("✅ Ruscha ko'rinishi saqlandi — bot ikkalasini ham taniydi",
+                                               "✅ Русский вид сохранён — бот узнаёт оба"))
     if old is not None:
         ctx.db.run("UPDATE dojim_rules SET trig=? WHERE id=?", (text, n))
         return await _card(ctx, r, n, note=r.L("✅ Matn saqlandi", "✅ Текст сохранён"))
@@ -428,7 +470,7 @@ async def text2_in(ctx, r: Req, rid: str = "0"):
     x = ctx.dojim.rule(n)
     if x is None:
         return r.L("⚠️ Qoida topilmadi", "⚠️ Правило не найдено")
-    if hit(x["trig"], text):
+    if any(hit(t, text) for t in trigs(x)):
         return LOOP_ERR(r)
     tok = NO_PIN.set(True)
     try:
@@ -517,7 +559,7 @@ async def _picked(ctx, r: Req, rid: int, j: int):
         return await _pick_folders(ctx, r, rid)
     t = p["items"][j]
     x = ctx.dojim.rule(rid)
-    if x is not None and any(hit(x["trig"], s) for s in [t["ru"], t["uz"], *t.get("ptexts", [])] if s):
+    if x is not None and any(hit(tg, s) for tg in trigs(x) for s in [t["ru"], t["uz"], *t.get("ptexts", [])] if s):
         return LOOP_ERR(r)
     texts = (t["kind"] != "voice" and bool((t["ru"] or t["uz"]).strip())) or bool(t.get("ptexts"))
     ctx.db.run("UPDATE dojim_rules SET tid=?, tpl_title='', tpl_kind=?, tpl_texts=?, tpl_wait=?, acc_id=? WHERE id=?",

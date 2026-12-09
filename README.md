@@ -9,8 +9,8 @@ Egasi: «bu yerda xodimlar yo'q, biz bormiz. Biz o'zimizga o'zimiz xo'jayinmiz. 
 bo'limida» (2026-12-09).
 
 - **◆ Bosh menyu:** 📣 Push, 📎 Shablonlar, ⏱ Avto-dojim, ⚙️ Sozlamalar, 🌐 til, 🔒 Qulflash. Tepada — hozirgi Push,
-  ketayotgani (jonli son) yoki oxirgi natija va CRM akkaunti; alohida kartada ⏱ Avto-dojim: har matningiz → nima
-  ketadi, bot bugun uni necha marta ko'rdi va oxirgisi bilan nima bo'ldi (pastda, «⏱ Avto-dojim»).
+  ketayotgani (jonli son) yoki oxirgi natija va CRM akkaunti; alohida kartada ⏱ Avto-dojim: bot bugun matningizni
+  necha marta ko'rdi, kutayotgan lidlar — lid kodi, shablon nomi va qachon ketishi (pastda, «⏱ Avto-dojim»).
 - **📣 Push** — faqat Push: 🌅/☀️/🌙, ➕ Yangi Push, 📚 Push'lar, 🏷 Statuslar (🧊 javob bermaganlar ham), 🧾 Natija,
   ⚙️ Push sozlamalari (⛓ zanjir, 🧊). FD'dagi va bugun kelgan yangi lidga Push ketmaydi; baza sanasi yo'q.
 - **📎 Shablonlar** — CRM'dagi oddiy shablonlar: qo'shish, 👁 ko'rish, ✏️ nomini o'zgartirish, 🗑 o'chirish,
@@ -647,19 +647,30 @@ o'chadi). Bot yuboradigan shablon yoki matn ichida sizning matningiz bo'lsa — 
 o'ylab, qayta-qayta yuborib qo'ymasin). Bir nechta qoida bo'lishi mumkin. ⏱ ekranida: 🟢 ishlayapti (oxirgi tekshiruv),
 ⏳ nechta lid kutilmoqda, bugun nechta shablon / matn ketdi, nechtasi javob berdi, ✖️ yuborilmaganlar sababi bilan.
 
-**◆ Bosh menyuda** (egasi, 2026-12-09: «shu kodi bilan nima ketishi ham ko'rinib tursin, bot xabarimni ko'rdimi yo'qmi
-bilmayapman») — alohida karta, jonli (5 soniyada bir) yangilanadi:
-- tepada: 🟢 har daqiqada tekshiradi · oxirgi tekshiruv 14:32 (yoki ⚠️ CRM xatosi / «14:20 dan beri tekshirmadi» /
-  «CRM ulanmagan — bot matningizni ko'rmaydi»);
-- har qoida (5 tagacha): «matningiz» → ⏱ 10–20 daq → 🎬 «shablon» → javob bo'lmasa ⏱ 60 daq → ✏️ «matn»;
-- ostida: 👁 bugun ko'rdi: 3 · oxirgi matningiz 14:30 — ⏳ shablon 14:45 da ketadi / ✅ shablon ketdi · ⏳ matn 15:45 da /
-  ✅ ketdi / ✅ shablon ketdi · 💬 javob yozildi / ⏹ matningizdan keyin yana yozildi / ✖️ yuborilmadi. Bugun
-  ko'rmagan bo'lsa — «👁 bugun hali ko'rmadi».
-Shablon nomi va 2-matn bu yerda ham bazadan emas — CRM'dan olinadi va xotirada 1 daqiqa turadi; menyu ochiq turganda
-bot ularni fonda yangilab turadi (menyu kutib qolmaydi).
+**◆ Bosh menyuda** — qisqa karta (egasi, 2026-12-09: «bosh menyuda ko'p xabar bo'lishi shart emas — shuncha ko'rdimi,
+undan keyin lid kodi, belgilangan shablon nomi va nechida yuborilishi tursa bo'ldi»), jonli (5 soniyada bir):
+```
+⏱ Avto-dojim — bugun ko'rdi: 3
+• 4821 — 🎤 «Video-instruksiya» — 14:45
+• 4790 — ✏️ «Вы посмотрели видео?…» — 15:30
+```
+Kutayotgan lid yo'q bo'lsa — faqat birinchi qator; 5 tadan ko'p bo'lsa — «… yana N ta». Muammo bo'lsagina ⚠️ qatori
+(CRM xatosi / «14:20 dan beri tekshirmadi» / «CRM ulanmagan»). Qoida yo'q — karta yo'q. Lid kodi — CRM ro'yxatidagi
+«код» (`data-code`), faqat xotirada (bot qayta ishga tushsa — birinchi tekshiruvgacha «…»). Shablon nomi va 2-matn —
+CRM'dan, xotirada 1 daqiqa; menyu ochiq turganda bot ularni fonda yangilab turadi (menyu kutib qolmaydi).
+
+**✅ Yuborildi** (egasi, 2026-12-09: «yuborilgan — yuborildi deb xabar kelsin lid kodi bilan; OK ni bosganimda xabar
+o'chib ketsin»): shablon yoki 2-matn ketgach har ikkala egaga «✅ Yuborildi · lid 4821» va nima ketgani; «👌 OK» bosilsa
+xabar o'chadi (boshqa egadagi nusxasi ham). Bazada faqat xabar kaliti (`sent`), lid kodi va nom yo'q.
+
+**🌐 CRM tarjimasi** (egasi, 2026-12-09: «o'zbekcha yozgandim, tepasida ruscha bo'lib qoldi, tagida soya bo'lib
+o'zbekchasi»): CRM o'zbekcha matnni ruschaga o'giradi — chatlar ro'yxatida ruschasi ko'rinadi va bot o'zbekchasini
+tanimaydi (shuning uchun ketmagan). Qoida kartasida **🌐 Ruscha** — CRM'dagi xabaringiz ustidagi ruscha matnni
+yuborasiz, bot ikkalasini ham taniydi (`dojim_rules.trig_ru`; bot yuboradigan shablon / 2-matnda u ham bo'lmasligi
+kerak). ✖️ Ruschasiz — olib tashlanadi.
 
 **Qanday ishlaydi:**
-- Bot har daqiqada (qoida bo'lmasa — 10 daqiqada) CRM chatlar ro'yxatini oladi: chat ID, oxirgi xabar vaqti, kimniki
+- Bot har 20 soniyada (qoida bo'lmasa — 10 daqiqada) CRM chatlar ro'yxatini oladi: chat ID, oxirgi xabar vaqti, kimniki
   (✓ — bizniki) va o'sha xabarning ro'yxatdagi qisqa ko'rinishi. **Chat ochilmaydi, «прочитано» bo'lmaydi.** Qisqa
   ko'rinish faqat sizning matnlaringiz bilan solishtiriladi va darhol tashlab yuboriladi — bazaga, logga yozilmaydi
   (ism, raqam, teglar umuman olinmaydi). Bazada faqat chat ID va vaqtlar (`dojim_chats`).
@@ -677,8 +688,8 @@ bot ularni fonda yangilab turadi (menyu kutib qolmaydi).
   yangi davra.
 - CRM PIN so'rasa — eslab qolingani kiritiladi; bo'lmasa egasidan so'ralmaydi, ⏱ ekranida sababi ko'rinadi
   (⚙️ → 🔗 CRM → 🔐 Kirishni tekshirish).
-- **Cheklov:** bot ro'yxatni daqiqada bir ko'radi — matningizdan keyin bir daqiqa ichida lid javob yozsa yoki siz yana
-  biror narsa yozsangiz, oxirgi xabar boshqasi bo'lib qoladi va matningiz tanilmay qolishi mumkin. CRM ro'yxati
+- **Cheklov:** bot ro'yxatni 20 soniyada bir ko'radi (egasi, 2026-12-09: «ketmadi — xabarimdan keyin lid yozgandi»;
+  oldin daqiqada bir edi) — matningizdan keyin 20 soniya ichida lid javob yozsa yoki siz yana biror narsa yozsangiz, oxirgi xabar boshqasi bo'lib qoladi va matningiz tanilmay qolishi mumkin. CRM ro'yxati
   300 ta eng yangi chatni beradi.
 - Shu fon 📣 Push uchun yangi lidlarni ham kuzatadi (bugun kelgan lidga Push yo'q).
 
