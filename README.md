@@ -8,12 +8,16 @@ Egasi: «bu yerda xodimlar yo'q, biz bormiz. Biz o'zimizga o'zimiz xo'jayinmiz. 
 «Har bir bo'lim alohida bo'lsin: Push'ga aloqasi bor narsalar Push bo'limida, shablonga aloqasi bor narsalar shablon
 bo'limida» (2026-12-09).
 
-- **◆ Bosh menyu:** 📣 Push, 📎 Shablonlar, ⚙️ Sozlamalar, 🌐 til, 🔒 Qulflash. Tepada — hozirgi Push, ketayotgani
-  (jonli son) yoki oxirgi natija va CRM akkaunti.
-- **📣 Push** — faqat Push: 🌅/☀️/🌙, ➕ Yangi Push, 📚 Push'lar, 🏷 Statuslar, 🧾 Natija, ⚙️ Push sozlamalari.
-- **📎 Shablonlar** — CRM'dagi oddiy shablonlar: qo'shish, 👁 ko'rish, ✏️ nomini o'zgartirish, 🗑 o'chirish (pastda,
-  «📎 Shablonlar» bo'limi).
-- **⚙️ Sozlamalar:** 🔗 CRM (CRM boti, akkaunt, 🔐 kirishni tekshirish — 📣 Push ham, 📎 Shablonlar ham shu orqali),
+- **◆ Bosh menyu:** 📣 Push, 📎 Shablonlar, ⏱ Avto-dojim, ⚙️ Sozlamalar, 🌐 til, 🔒 Qulflash. Tepada — hozirgi Push,
+  ketayotgani (jonli son) yoki oxirgi natija va CRM akkaunti.
+- **📣 Push** — faqat Push: 🌅/☀️/🌙, ➕ Yangi Push, 📚 Push'lar, 🏷 Statuslar (🧊 javob bermaganlar ham), 🧾 Natija,
+  ⚙️ Push sozlamalari (⛓ zanjir, 🧊). FD'dagi va bugun kelgan yangi lidga Push ketmaydi; baza sanasi yo'q.
+- **📎 Shablonlar** — CRM'dagi oddiy shablonlar: qo'shish, 👁 ko'rish, ✏️ nomini o'zgartirish, 🗑 o'chirish,
+  📥 guruhdan ko'chirish (pastda, «📎 Shablonlar» va «📥 Guruhdan» bo'limlari).
+- **⏱ Avto-dojim** — CRM'da lidga o'z matningizni yozasiz → bot N daqiqadan keyin shablon yuboradi → javob bo'lmasa —
+  yana matn (pastda, «⏱ Avto-dojim» bo'limi).
+- **⚙️ Sozlamalar:** 🔗 CRM (CRM boti, akkaunt, 🔐 kirishni tekshirish va eslab qolingan PIN, 👥 Xodim CRM — 📣 Push ham,
+  📎 Shablonlar ham, ⏱ Avto-dojim ham shu orqali),
   📲 Akkauntlar (Telegram akkauntlarini ulash; CRM qaysi biri orqali — ⚙️ → 🔗 CRM → 📲 Akkaunt),
   🤝 Sheriklar (hammamiz 👑 xo'jayin: yangi sherik — kontakt, @username yoki ID, daraja so'ralmaydi; eski darajasi
   qolgan bo'lsa — «👑 xo'jayin qilish»), 💾 Zaxira nusxa, ⛔ Botni to'xtatish.
@@ -313,7 +317,7 @@ bo'limida» (2026-12-09).
   «eski keraksizlarini olib tashla», «papkalar kermas», «lupa push keremas»); chatda qolgan eski xabardagi tugmalar
   ham endi yangi 📣 Push'ni ochadi. Kodi va eski natijalari saqlangan (📈 Tahlil → 📣 Push natijasi).
   Baza — 28.08.2026 dan keyin o'zi yozgan har bir lid (📊 Lid bazasi uchun): bot Telegram topiklarini bir marta to'liq
-  tekshiradi (tugagach xabar keladi), 📅 Baza sanasi o'zgarsa (📣 Push → ⚙️) — qaytadan. CRM'ning o'z xabarlari
+  tekshiradi (tugagach xabar keladi), 📅 baza sanasi (eski sozlama) o'zgarsa — qaytadan. CRM'ning o'z xabarlari
   («Статус: …», «Реквизиты отправлены», /rek /status buyrug'iga javob va menyusi) «lid o'zi yozdi» hisoblanmaydi.
 - **📊 Hisobotlar.** Faqat buyruq bilan: shaxsiy chatda `/hisobot`, guruhda `/statistika` (🥇🥈🥉 bilan).
 - **📊 Lid bazasi** (📊 Hisobotlar → 📊 Lid bazasi). Har RD: 📦 jami (baza sanasidan keyin o'zi yozganlar), 🆕 bugun va
@@ -444,7 +448,7 @@ dastur fayllarini** (.html .js .css .map) bitta zip qilib egaga yuboradi.
 
 **2-qadam (🦴 kirib, skelet):** bot shu akkaunt bilan CRM'ga kiradi — Telegram'dan har safar yangi kirish ruxsati
 (initData) olinadi; yangi qurilma bo'lsa CRM 6 xonali PIN so'raydi — bot shu chatda so'raydi, egasi yozadi (xabar darhol
-o'chadi, PIN saqlanmaydi; 3 urinish, 3 daqiqa). CRM bergan qurilma kaliti bazada saqlanadi (`crm_key:<akkaunt>`), keyingi
+o'chadi; 3 urinish, 3 daqiqa; to'g'ri PIN shifrlab eslab qolinadi — pastda «🔐 PIN»). CRM bergan qurilma kaliti bazada saqlanadi (`crm_key:<akkaunt>`), keyingi
 safar PIN so'ralmaydi. Bosh sahifa, chatlar ro'yxati va bitta chat olinadi va **hamma yozuv olib tashlanadi**: matn (…),
 ism, xabar, raqam (0), ID ({id}), @username, telefon, tashqi havolalar, ichki skriptlar; asl sahifa saqlanmaydi. Zip'da —
 skelet sahifalar va `summary.json` (formalar, maydon nomlari, qaysi manzilga so'rov ketadi).
@@ -472,16 +476,32 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
   va shablonlar shu akkaunt orqali ketadi. Tanlov — botga ulangan akkauntlar (⚙️ → 📲 Akkauntlar). Hali
   tanlanmagan bo'lsa — oldin yoqilgan birinchi akkaunt olinadi.
 - **🔐 Kirishni tekshirish** — CRM'ga kirib ko'radi: «PUSH» papkasidagi shablonlar, chatlar va lid statuslari soni.
-  Yangi qurilmaga CRM PIN so'rasa — bot shu chatda so'raydi (xabar darhol o'chadi, PIN saqlanmaydi), qurilma
-  kaliti `crm_key:<akkaunt>`. Ekranlar (🏷, ☀️ hisob, 📎) PIN kutmaydi: CRM'ga kirib bo'lmasa — sababi,
+  Yangi qurilmaga CRM PIN so'rasa — bot shu chatda so'raydi (xabar darhol o'chadi), qurilma kaliti
+  `crm_key:<akkaunt>`. Ekranlar (🏷, ☀️ hisob, 📎) PIN kutmaydi: CRM'ga kirib bo'lmasa — sababi,
   «🔄 Qayta urinish» va «🔗 CRM» tugmasi.
+- **🔐 PIN eslab qolinadi** (egasi, 2026-12-09: «pinni ko'p so'rayabdi — eslab qolsin»): CRM seansi yopilsa yoki
+  qurilmani unutsa, qayta kirishda bot eslab qolingan PIN'ni o'zi kiritadi — egasidan so'ramaydi (ekranlar, ⏱ fon va
+  📣 Push ham). Bazada ochiq yozilmaydi: bot tokenidan olingan kalit bilan shifrlanadi (`crm_pin:<akkaunt>:<bot>`;
+  💾 zaxira nusxadan PIN o'qib bo'lmaydi, token o'zgarsa — qaytadan so'raladi). Eslab qolingani to'g'ri kelmasa
+  (CRM'da PIN o'zgargan) — unutiladi va egasidan so'raladi (sababi bilan). 🔗 CRM'da: «🔐 PIN — ✅ eslab qolingan» va
+  «🗑 PIN unutilsin».
+- **👥 Xodim CRM** (egasi: «man shablon qo'shsam, u nargi botdan foydalanayotgan xodimning CRM'ida ham qo'shilsin»;
+  xodim — boshqa CRM botida): 🤖 xodimning CRM boti (o'zimizniki bo'lmasin) va 📲 akkaunt (xodimning o'z akkaunti — botga
+  ⚙️ → 📲 Akkauntlar orqali ulangan bo'lishi kerak), 🔐 bir marta tekshirish (PIN eslab qolinadi). Keyin 📎 Shablonlar'ga
+  qo'shilgan (📥 guruhdan ko'chirilgan ham) har shablon xodim CRM'ida ham o'sha nomli papkaga qo'shiladi (uning «Мои»
+  bo'limi); ✏️ nomi va 🗑 o'chirish u yerda ham takrorlanadi. Natija shu ekranda: «👥 Xodim CRM'ida ham ✅» yoki sababi
+  (bizning CRM'ga baribir qo'shiladi). ⏸ — vaqtincha to'xtatish. Bazada faqat ikki shablon ID'si bog'lanadi
+  (`crm_mirror`). Ulanishdan oldingi shablonlar o'z-o'zidan ko'chmaydi.
 
-1. **⚙️ Push sozlamalari** — eski Push sozlamalarining o'zi: 🔢 bir martada nechta (0 — hammasiga), ⚡ tezlik, ⏱ bo'lib
-   yuborish, ⏳ jim turgan, 🔁 takror (kamida 3 soat), 🗓 davr (7 / 14 / 30 / 60 kun, hammasi yoki 📆 sana oralig'i),
-   📅 baza sanasi.
+1. **⚙️ Push sozlamalari** — 🔢 bir martada nechta (0 — hammasiga), ⚡ tezlik, ⏱ bo'lib yuborish, ⏳ jim turgan,
+   🔁 takror (kamida 3 soat), 🗓 davr (7 / 14 / 30 / 60 kun, hammasi yoki 📆 sana oralig'i), ⛓ zanjir (yoqilgan),
+   🧊 javobsiz — nechta Push'dan keyin (3). 📅 baza sanasi yo'q (egasi: «bazani men emas, bot tekshirsin — eski CRM yo'q,
+   yangisiga eskidagi hamma lid o'tmagan»): CRM'dagi har bir lid — baza, qanchalik eskisiga ketishini 🗓 davr belgilaydi.
 2. **🏷 Statuslar** — CRM'dagi lid statuslari tugma bo'lib turadi (ro'yxat CRM'ning o'zidan). Push faqat belgilangan
    (✅) statusdagi lidlarga ketadi; hech biri belgilanmasa — hammasiga (egasi: «lid statuslarini tanlab chiqaman qolda
-   knopka bosib»).
+   knopka bosib»). Birinchi tugma — **🧊 Javob bermaganlar (3+ Push)** (egasi: «javob bermaganlarga ham alohida Push
+   qilinadi»): oxirgi 3 ta (⚙️ da o'zgartiriladi) Push'ga javob yozmagan lidlar. Belgilanmasa — ularga Push ketmaydi
+   (akkaunt spamdek ko'rinmasin); belgilansa — Push faqat ularga ketadi (boshqa video/matn bilan alohida Push).
 3. **➕ Yangi Push** — botga 🎤 ovozli, ⭕ кружок, 🎬 video, 🖼 rasm, fayl (20 MB gacha — Telegram bot shundan kattasini
    yuklab bermaydi) yoki matn yuboriladi yoki pereslat qilinadi, keyin nomi (yoki `-`). Bot uni CRM'dagi **alohida
    «PUSH» papkasiga** shablon qilib qo'shadi (oddiy shablonlarga aralashmaydi; papka yo'q bo'lsa — yaratadi). CRM
@@ -495,7 +515,18 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
      daqiqada qayta tekshiriladi (natijada «⏭ Gaplashib qolgani uchun o'tkazildi: N»);
    - 🌅 — faqat bugun gaplashmaganlar; ☀️ / 🌙 — hammasi;
    - bitta raqamli Push bitta chatga hech qachon ikki marta ketmaydi; bir chatga Push'lar orasida kamida 🔁 takror;
-   - 🗓 davr va 📅 baza — oxirgi yozishma vaqti bo'yicha.
+   - 🗓 davr — oxirgi yozishma vaqti bo'yicha;
+   - **FD'dagi lidga — yo'q** (stavka ketayotgan payt; egasi: «stavka ketayotgan payti lidga nimadir ketib qolmasligi
+     kerak»). CRM'ning FD papkasi har safar tekshiriladi;
+   - **bugun kelgan yangi lidga — o'sha kuni yo'q** (egasi: «bugun yangi lid kelsa u birinchi FD'da turadi va bizga
+     o'tgan payti FD tarixi menda ko'rinadi»): chat CRM ro'yxatida bugun birinchi marta ko'ringan yoki bugun FD'da
+     bo'lgan bo'lsa — ertadan oddiy lid. Bot buni o'zi kuzatadi (⏱ fon har 10 daqiqada ro'yxatni ko'radi; bazada faqat
+     chat ID va vaqt — `crm_seen`). Bot birinchi marta ishga tushganda kechagacha yozishganlar — eski lid;
+   - **⛓ zanjir** (yoqilgan; egasi: «doimiy zanjir — birinchisiga javob bergan lid jim bo'lib qolib ketishi mumkin»):
+     har lid navbatdagi Push'ni oladi — №1 ni olgan keyingi safar №2 ni, keyin №3 ni. Javob yozgan lid ham zanjirda
+     qoladi: yana jim bo'lsa — navbatdagisi ketadi. Zanjirni tugatganga — hech narsa (yangi Push qo'shsangiz — unga
+     o'shasi ketadi). ⛓ o'chirilsa — hamma hozirgi (📚) Push'ni oladi;
+   - 🧊 — yuqorida (🏷 Statuslar).
 
    Tartib — eski Push'dagidek: oxirgi yozishmasi eng yangisidan eskisiga. ⏹ — to'xtatish; 🧾 Natija — oxirgi 10 ta.
 
@@ -510,6 +541,8 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
   (`/chats/<chat>/catalog/send`), har Push+chat o'z kaliti bilan (CRM bir xil kalitni ikki marta yubormaydi).
 - **«Oxirgi yozishma»** — CRM'dagi oxirgi xabar vaqti (lid yoki xodim yozgan; lid qachon kelgani CRM ro'yxatida yo'q).
   Oxirgi xabar bizning Push bo'lsa — Push'dan oldingi vaqt olinadi.
+- **«RD boshi» yozuvi** (lid bizga o'tganda chat tepasida turadigan) o'qilmaydi — chat ochilmaydi. O'rniga yuqoridagi
+  «bugun FD'da bo'lgan / bugun kelgan» qoidasi ishlaydi.
 - **300 nima:** CRM chatlar ro'yxatini bitta so'rovda eng ko'pi 300 ta (eng yangilari) qilib beradi. Bot har statusni
   alohida so'raydi — status tanlansa, har statusdan 300 tagacha. Ro'yxat 300 ga yetsa — tasdiqlashda va natijada
   ogohlantiradi (undan eskilari ko'rinmadi); yetmasa — hech narsa demaydi.
@@ -521,7 +554,8 @@ Bosh menyudagi **📎 Shablonlar** — CRM'dagi oddiy shablonlar: chatda 📎 �
 (CRM'dagi «PUSH» papkasi bu ro'yxatda ko'rinmaydi). Shablon CRM'da «Мои» bo'limiga qo'shiladi — 📲 CRM akkaunti ko'radi.
 
 1. **Papkalar** — «📁 Шаблоны» (asosiy, papkasiz) va CRM'dagi papkalar; **➕ Yangi papka** — nomini yozasiz (40
-   belgigacha, «PUSH» — mumkin emas), bot uni CRM'da darhol ochadi (bor bo'lsa — ikkinchisi ochilmaydi).
+   belgigacha, «PUSH» va «DOJIM» — mumkin emas), bot uni CRM'da darhol ochadi (bor bo'lsa — ikkinchisi ochilmaydi).
+   «📥 Guruhdan» — guruhdagi shablonlarni ko'chirish (pastda).
 2. **📁 Papka** — ichidagi shablonlar tugma bo'lib (🎤 / ⭕ / 🎬 / 🖼 / 📄 / ✏️ / ⛓ belgisi va nomi; 20 tadan ko'p
    bo'lsa — «◀ 1/3 ▶» sahifalar). Shu ekranda yangi shablon kutiladi:
    - 🎤 ovozli, ⭕ кружок, 🎬 video, 🖼 rasm, 📄 fayl (20 MB gacha) yoki ✏️ matn yuborasiz yoki pereslat qilasiz
@@ -541,6 +575,72 @@ Bosh menyudagi **📎 Shablonlar** — CRM'dagi oddiy shablonlar: chatda 📎 �
    - **🗑 O'chirish** — avval so'raydi («🗑 Ha, o'chirilsin» / «✖️ Yo'q»), keyin CRM'ning o'z «Удалить»i. Natija
      papka ekranida: «🗑 «nom» o'chirildi».
    - Jamoaning (o'zimizniki bo'lmagan) shablonini faqat ko'rish mumkin — kartada «🔒».
+4. **👥 Xodim CRM** ulangan bo'lsa (⚙️ → 🔗 CRM → 👥) — qo'shish, ✏️ nomi va 🗑 o'chirish xodim CRM'ida ham.
+
+## 📥 Guruhdan ko'chirish (📎 Shablonlar → 📥 Guruhdan)
+
+Egasi (2026-12-09): «menda bo'limlar ajratilgan guruh bor, u yerda shablonlar bor — unga botni qo'shib, u yerdagi
+shablonlarni CRM'ga ko'chirish kerak va har biriga nom berish kerak».
+
+1. Botni shablonlar guruhiga qo'shasiz (oddiy a'zo yetadi) — bot guruhni eslab qoladi va egaga xabar yuboradi:
+   birinchi tugma «📥 Shablonlarni CRM'ga ko'chirish» (keyin «Проёб» savoli — avvalgidek). Guruh 📎 → 📥 ro'yxatida ham
+   turadi; botni guruhdan chiqarishsa — ro'yxatdan yo'qoladi.
+2. Guruhni bosasiz — bot guruhni **botga ulangan akkauntlardan biri orqali** o'qiydi (Telegram bot'ga eski xabarlarni
+   bermaydi; o'sha akkaunt guruhda bo'lishi kerak, bo'lmasa — shuni aytadi). Oxirgi 3000 ta xabar.
+3. Ekranda — bo'limlar (topic) va har birida nechta xabar: har bo'lim CRM'da **o'sha nomli papka** bo'ladi, har xabar —
+   shablon (🎤 ovozli, ⭕ кружок, 🎬 video, 🖼 rasm, 📄 fayl, ✏️ matn; xizmat xabarlari va stikerlar — yo'q). Bo'limni
+   bosib ✅/⚪ — ko'chiriladi/yo'q. «PUSH»/«DOJIM» nomli bo'lim — «push ·» papkasiga (📣 Push'ga aralashmaydi).
+4. Nom:
+   - **⚡ Ko'chirish (avtomatik nom)** — xabar ostidagi yozuvning birinchi qatori (matn bo'lsa — boshi), yozuv bo'lmasa
+     «Bo'lim 3». Panelda «⏳ Ko'chirilmoqda: 12/40», ⏹ — to'xtatish.
+   - **✍️ Birma-bir nomlab** — bot har xabarni shu chatga ko'rsatadi (guruhdan nusxa) va «NOM 3/40» deb so'raydi: nom
+     yozasiz yoki «✅ «taklif»» ni bosasiz, «⏭ O'tkazish», «⏹ To'xtatish». 30 daqiqa javob bo'lmasa — to'xtaydi.
+   Keyin nomni 📎 Shablonlar'da ✏️ bilan o'zgartirsa bo'ladi.
+5. Natija: ✅ nechta ko'chdi, ⏭ o'tkazildi, ✖️ bo'lmadi (sababi bilan: 50 MB dan katta fayl — nom ham so'ralmaydi;
+   CRM ketma-ket 3 marta rad etsa — to'xtaydi). 👥 Xodim CRM ulangan bo'lsa — u yerga ham. Qayta bosilsa — **faqat
+   yangilari** ko'chadi (ko'chirilgani eslab qolinadi: bazada faqat «guruh:xabar ID → shablon ID», `tpl_import`).
+   Kuzatish: guruhdagi xabar matni faqat xotirada (nom taklifi va shablon uchun), bazaga yozilmaydi.
+
+## ⏱ Avto-dojim (bosh menyuda)
+
+Egasi (2026-12-09): «man CRM'da qaysidir lidga o'zimning matnimni yuborganimdan keyin bot unga 10–20 yoki men belgilagan
+vaqt ichida men aytgan shablonni yuborishi kerak. Shablon lidga ketgach, u javob bermasa — men xohlagan matnni
+yuborsin». «Man botga shu matnni yozaman, u eslab qoladi va shu matnni yozganimda bilib olishi kerak — faqat shu matnni
+ko'rishi kerak bo'ladi».
+
+**Qoida yaratish** (➕ Yangi qoida — qadamma-qadam):
+1. **💬 Matningiz** — CRM'da lidga yozadigan matn, aynan shunday (kamida 8 harf).
+2. **⏱ Qachon shablon** — «10–20 daq» (har lidga tasodifiy), «5–10», «20–40» tugmasi yoki o'zingiz yozasiz (`15`, `10-30`).
+3. **📎 Shablon** — 📎 Shablonlar'dagi papkadan (⛓ zanjirlar — yo'q).
+4. **💬 Javob bo'lmasa — matn** (ixtiyoriy, «⏭ Kerak emas»): bot uni CRM'dagi alohida «DOJIM» papkasiga shablon qilib
+   qo'shadi (📎 Shablonlar'da ko'rinmaydi), tarjimasiz — aynan siz yozgandek ketadi.
+5. **⏱ Qachon matn** — shablondan necha daqiqa keyin (30 / 60 / 120 yoki yozasiz).
+Karta: har qismini o'zgartirish, ⏸ to'xtatish / ▶️ yoqish, ✖️ 2-qadamsiz, 🗑 o'chirish (DOJIM matni CRM'dan ham
+o'chadi). Bot yuboradigan shablon yoki matn ichida sizning matningiz bo'lsa — qabul qilinmaydi (bot uni sizniki deb
+o'ylab, qayta-qayta yuborib qo'ymasin). Bir nechta qoida bo'lishi mumkin. ⏱ ekranida: 🟢 ishlayapti (oxirgi tekshiruv),
+⏳ nechta lid kutilmoqda, bugun nechta shablon / matn ketdi, nechtasi javob berdi, ✖️ yuborilmaganlar sababi bilan.
+
+**Qanday ishlaydi:**
+- Bot har daqiqada (qoida bo'lmasa — 10 daqiqada) CRM chatlar ro'yxatini oladi: chat ID, oxirgi xabar vaqti, kimniki
+  (✓ — bizniki) va o'sha xabarning ro'yxatdagi qisqa ko'rinishi. **Chat ochilmaydi, «прочитано» bo'lmaydi.** Qisqa
+  ko'rinish faqat sizning matnlaringiz bilan solishtiriladi va darhol tashlab yuboriladi — bazaga, logga yozilmaydi
+  (ism, raqam, teglar umuman olinmaydi). Bazada faqat chat ID va vaqtlar (`dojim_chats`).
+- Taniladi: oxirgi xabar bizniki (✓), oxirgi 30 daqiqada yozilgan va sizning matningiz (katta-kichik harf, emoji, tinish
+  belgisi farqi yo'q; ro'yxatda «…» bilan kesilgan bo'lsa — boshi bo'yicha; matningiz uzunroq xabar ichida bo'lsa ham).
+  Qisqa «Здравствуйте!» uzun «Здравствуйте! Сейчас …» matnini ishga tushirmaydi.
+- 1-qadam (shablon) — vaqti kelganda shartsiz. 2-qadam (matn) — faqat shablondan keyin hech kim yozmagan bo'lsa (lid
+  ham, xodim ham; lid yozib, xodim o'qigan bo'lsa ham — ketmaydi).
+- **FD'dagi lidga hech narsa ketmaydi** — matn FD'dagi chatda yozilsa ham, kutayotgan lid FD'ga o'tsa ham (to'xtaydi).
+- Botning o'zi yuborgani (📣 Push, dojim) — 1,5 daqiqa ichida ko'ringan xabar — sizning matningiz deb olinmaydi.
+- Bot yoki CRM ishlamay qolib, qadam vaqtidan 6 soat o'tib ketgan bo'lsa — yuborilmaydi.
+- Har qadam o'z kaliti bilan (CRM bir xil kalitni ikki marta yubormaydi). Matningizni o'sha lidga yana yozsangiz —
+  yangi davra.
+- CRM PIN so'rasa — eslab qolingani kiritiladi; bo'lmasa egasidan so'ralmaydi, ⏱ ekranida sababi ko'rinadi
+  (⚙️ → 🔗 CRM → 🔐 Kirishni tekshirish).
+- **Cheklov:** bot ro'yxatni daqiqada bir ko'radi — matningizdan keyin bir daqiqa ichida lid javob yozsa yoki siz yana
+  biror narsa yozsangiz, oxirgi xabar boshqasi bo'lib qoladi va matningiz tanilmay qolishi mumkin. CRM ro'yxati
+  300 ta eng yangi chatni beradi.
+- Shu fon 📣 Push uchun yangi lidlarni ham kuzatadi (bugun kelgan lidga Push yo'q).
 
 ## Buyruqlar
 

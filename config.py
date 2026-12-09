@@ -115,6 +115,8 @@ DEFAULTS: dict[str, str] = {
     "push_auto": "0",                # jadval bo'yicha avtomat Push
     "push_times": "10:30,15:00,20:00",
     "push_auto_last": "",            # oxirgi avtomat Push (sana+vaqt kaliti)
+    "crm_chain": "1",                # ⛓ dojim zanjiri: har lid navbatdagi Push'ni oladi (№1 → №2 → №3)
+    "crm_cold_after": "3",           # 🧊 shuncha Push'ga javob bermagan lidga Push ketmaydi (🏷 da alohida tanlanadi)
     # ── kassa
     "zp_mode": "button",             # button — hafta «🧮 Haftani hisoblash» bilan; auto — doim; off — o'zingiz hisoblaysiz
     "kassa_notify": "1",             # har hisobotdan keyin egaga xodimning shu kungi xulosasi (eski kassa botidagidek)

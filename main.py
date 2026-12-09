@@ -109,6 +109,7 @@ async def amain() -> None:
     from .attendance import Attendance
     from .context import Ctx
     from .crm import CrmHub
+    from .crm_dojim import Dojim
     from .crm_push import CrmPusher
     from .db import Database
     from .notifier import Notifier
@@ -140,8 +141,9 @@ async def amain() -> None:
     pusher = Pusher(db, tz, notifier, pool, tracker)
     crm = CrmHub(db, userbot, pool)                     # 🌐 CRM Push
     crm_pusher = CrmPusher(db, tz, notifier, crm, pusher)
+    dojim = Dojim(db, tz, crm, crm_pusher)              # ⏱ Avto-dojim (va yangi lidlarni bilish — 📣 Push uchun)
     ctx = Ctx(cfg=cfg, db=db, tz=tz, bot=bot, notifier=notifier, tracker=tracker, att=att, userbot=userbot,
-              pool=pool, pusher=pusher, crm=crm, crm_pusher=crm_pusher)
+              pool=pool, pusher=pusher, crm=crm, crm_pusher=crm_pusher, dojim=dojim)
 
     watch = ConflictWatch(notifier)
     logging.getLogger("aiogram.dispatcher").addHandler(watch)
@@ -179,7 +181,8 @@ async def amain() -> None:
              asyncio.create_task(supervise("Nazorat", sched.run, notifier)),
              asyncio.create_task(supervise("Panel", lambda: panel.live_loop(ctx), notifier)),
              asyncio.create_task(supervise("Doska", lambda: board.loop(ctx), notifier)),
-             asyncio.create_task(supervise("Tiriklik", lambda: alive.loop(ctx), notifier))]
+             asyncio.create_task(supervise("Tiriklik", lambda: alive.loop(ctx), notifier)),
+             asyncio.create_task(supervise("Avto-dojim", dojim.loop, notifier))]
 
     async def resume_push() -> None:                      # yangilanish Push'ni uzgan bo'lsa — joyidan davom
         try:

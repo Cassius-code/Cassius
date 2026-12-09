@@ -144,7 +144,8 @@ async def main_menu(ctx, r: Req):
     alive = db.flag("bot_enabled")
     head = title("◆", "RD CONTROL", f"{when} · " + (r.L("🟢 ishlayapti", "🟢 работает") if alive else
                                                      r.L("⛔ to'xtatilgan", "⛔ остановлен")))
-    # faqat 📣 Push va ⚙️ (egasi, 2026-12-08: «xodimlar yo'q, biz bormiz»). 🚨 Nazorat, 💵 Kassa, 👥 Xodimlar,
+    # faqat 📣 Push, 📎 Shablonlar, ⏱ Avto-dojim va ⚙️ (egasi, 2026-12-08: «xodimlar yo'q, biz bormiz»; 2026-12-09:
+    # «har bir bo'lim alohida»). 🚨 Nazorat, 💵 Kassa, 👥 Xodimlar,
     # 📊 Hisobotlar, 👥 Hozir ishda, 📅 Bugun kim qayerda va bugungi raqamlar (lidlar, zaderjka, cash) menyudan
     # yashirildi — kodi va ma'lumoti o'chmagan, kerak bo'lsa qaytariladi.
     body = []
@@ -152,6 +153,7 @@ async def main_menu(ctx, r: Req):
         from .panel_crm import menu_lines
         body = menu_lines(ctx, r)
     buttons = [(r.L("📣 Push", "📣 Пуш"), "u"), (r.L("📎 Shablonlar", "📎 Шаблоны"), "xt"),
+               (r.L("⏱ Avto-dojim", "⏱ Авто-дожим"), "xd"),
                (r.L("⚙️ Sozlamalar", "⚙️ Настройки"), "s")] if r.can("full") else []
     rows = grid(buttons)
     lang_btn = (r.L("🌐 Русский язык", "🌐 O'zbek tili"), r.L("lang:ru", "lang:uz"))
@@ -320,8 +322,9 @@ async def set_commands(ctx, uid: int | None = None) -> None:
 
 # ───────────────────────── yo'naltirish
 def build_router(ctx) -> Router:
-    from . import (lock, panel_control, panel_crm, panel_insights, panel_kassa, panel_live,  # noqa: F401
-                   panel_people, panel_push, panel_reports, panel_roster, panel_settings, panel_zp, private)
+    from . import (lock, panel_control, panel_crm, panel_dojim, panel_import, panel_insights,  # noqa: F401
+                   panel_kassa, panel_live, panel_people, panel_push, panel_reports, panel_roster, panel_settings,
+                   panel_zp, private)
     from .db import EFFECTS
     r = Router(name="panel")
     ui.STORE = ctx.db

@@ -1,0 +1,222 @@
+"""⏱ Avto-dojim (egasi, 2026-12-09): «man CRM'da lidga o'z matnimni yuborganimdan keyin bot unga 10–20 yoki men
+belgilagan vaqt ichida men aytgan shablonni yuborishi kerak. Shablon ketgach lid javob bermasa — men xohlagan matnni
+yuborsin». Matnni egasi botga bir marta yozadi; bot uni CRM'da taniydi («faqat shu matnni ko'rishi kerak bo'ladi»).
+
+* Bot har daqiqada CRM chatlar ro'yxatini oladi: chat ID, oxirgi xabar vaqti, kimniki (✓ — bizniki) va o'sha xabarning
+  qisqa ko'rinishi. Qisqa ko'rinish faqat egasining matnlari bilan solishtiriladi va darhol tashlab yuboriladi —
+  bazaga, logga yozilmaydi. Chat ochilmaydi, «прочитано» bosilmaydi.
+* Qoida: matn → N daqiqadan keyin (10–20 — tasodifiy) shablon (📎 Shablonlar'dan) → javob bo'lmasa M daqiqadan keyin
+  matn (CRM'da «DOJIM» papkasidagi shablon bo'lib — tarjimasiz, aynan egasi yozgani).
+* 1-qadam — egasi aytgandek, shartsiz. 2-qadam — faqat shablondan keyin hech kim yozmagan bo'lsa (lid ham, xodim ham).
+* FD'dagi lidga hech narsa ketmaydi (stavka). Har qadam o'z kaliti bilan — CRM ikki marta yubormaydi.
+* Bazada faqat chat ID va vaqtlar (qaysi qoida, qachon, nima bo'ldi).
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import random
+import re
+import time
+import unicodedata
+import uuid
+
+from .crm import NO_PIN, CrmError
+from .timeutil import day_start
+
+log = logging.getLogger("crm_dojim")
+
+FOLDER = "DOJIM"               # 2-qadam matnlari — CRM'dagi alohida papka (📎 Shablonlar'da ko'rinmaydi)
+MIN_TRIG = 8                   # egasining matni kamida shuncha harf (qisqasi boshqa xabarlarga ham mos kelib qoladi)
+FRESH = 30 * 60                # bot shundan eski xabarni «hozir yozildi» deb olmaydi (qayta ishga tushganda)
+LATE = 6 * 3600                # qadam vaqtidan shuncha o'tib ketgan bo'lsa (bot/CRM ishlamagan) — yuborilmaydi
+FAST, SLOW = 60, 600           # qoida bor — har daqiqada; yo'q — 10 daqiqada (yangi lidlarni bilish uchun)
+FD_EVERY = 300                 # FD ro'yxati shuncha soniyada bir
+OWN_GAP = 90                   # botning o'zi yuborgani (Push yoki dojim) CRM'da shuncha soniya ichida ko'rinadi: undan
+                               # keyingi xabar — odamniki (kattaroq bo'lsa, Push'dan keyin tez yozilgan matn tanilmaydi)
+KEEP_DAYS = 7
+WAITING = ("wait1", "wait2")
+
+
+def norm(s: str) -> str:
+    """Solishtirish uchun: kichik harf, tinish belgilari va emoji yo'q, bo'shliqlar bitta."""
+    s = unicodedata.normalize("NFKC", s or "").casefold().replace("ё", "е")
+    return " ".join(re.sub(r"[^\w]+", " ", s).split())
+
+
+def hit(trig: str, pv: str, pvb: str = "") -> bool:
+    """Oxirgi xabar — egasining matnimi. Ro'yxatda xabarning boshi ko'rinadi (uzun bo'lsa — «…» bilan), oldida
+    «Вы:» kabi qalin yozuv bo'lishi mumkin. Matnning faqat boshi ko'rinsa — u kesilgan («…») yoki matnning ko'p qismi
+    bo'lishi kerak: qisqa «Здравствуйте!» uzun «Здравствуйте! Сейчас …» matnini ishga tushirmasin."""
+    t = norm(trig)
+    if len(t) < MIN_TRIG:
+        return False
+    for raw in {pv, pv.replace(pvb, "", 1) if pvb else ""}:
+        p = norm(raw)
+        if not p:
+            continue
+        if t in p:
+            return True
+        cut = raw.rstrip().endswith(("…", "..."))
+        if len(p) >= MIN_TRIG and t.startswith(p) and (cut or len(p) * 10 >= len(t) * 6):
+            return True
+    return False
+
+
+def parse_delay(text: str) -> tuple[int, int] | None:
+    """«10-20» → (10, 20) tasodifiy; «15» → (15, 15); daqiqa, 1–1440."""
+    nums = [int(x) for x in re.findall(r"\d+", text or "")][:2]
+    if not nums:
+        return None
+    lo, hi = (nums[0], nums[1]) if len(nums) == 2 else (nums[0], nums[0])
+    lo, hi = min(lo, hi), max(lo, hi)
+    return (lo, hi) if 1 <= lo and hi <= 1440 else None
+
+
+def step_key(acc_id: int, chat: str, t0: int, step: int) -> str:
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"rdcontrol-dojim:{acc_id}:{chat}:{t0}:{step}"))
+
+
+class Dojim:
+    def __init__(self, db, tz, hub, pusher, clock=time.time, sleep=asyncio.sleep):
+        self.db, self.tz, self.hub, self.pusher = db, tz, hub, pusher
+        self.clock, self._sleep = clock, sleep
+        self.last_ok = 0
+        self.last_error = ""
+        self._fd: set = set()
+        self._fd_ts = 0
+
+    # ------------------------------------------------------------ qoidalar
+    def rules(self) -> list:
+        return self.db.all("SELECT * FROM dojim_rules ORDER BY id")
+
+    def rule(self, rid: int):
+        return self.db.one("SELECT * FROM dojim_rules WHERE id=?", (rid,))
+
+    def ready(self, rule, acc_id: int) -> bool:
+        """Ishlaydigan qoida: yoqilgan, matni va shabloni bor, shu akkaunt uchun."""
+        return (rule is not None and not rule["off"] and len(norm(rule["trig"])) >= MIN_TRIG and bool(rule["tid"])
+                and rule["acc_id"] == acc_id)
+
+    def stats(self, acc_id: int) -> dict:
+        today = day_start(self.clock(), self.tz)
+        def q(sql: str, *a) -> int:
+            return self.db.scalar(sql, (acc_id,) + a)
+        return {"wait": q("SELECT COUNT(*) FROM dojim_chats WHERE acc_id=? AND state IN ('wait1','wait2')"),
+                "sent1": q("SELECT COUNT(*) FROM dojim_chats WHERE acc_id=? AND sent1>=?", today),
+                "sent2": q("SELECT COUNT(*) FROM dojim_chats WHERE acc_id=? AND sent2>=?", today),
+                "answered": q("SELECT COUNT(*) FROM dojim_chats WHERE acc_id=? AND state='answered' AND due2>=?", today),
+                "failed": q("SELECT COUNT(*) FROM dojim_chats WHERE acc_id=? AND state='failed' AND due1>=?", today - 86400)}
+
+    def last_fail(self, acc_id: int) -> str:
+        row = self.db.one("SELECT why FROM dojim_chats WHERE acc_id=? AND state='failed' ORDER BY due1 DESC LIMIT 1",
+                          (acc_id,))
+        return row["why"] if row is not None else ""
+
+    def stop_rule(self, rid: int, why: str) -> None:
+        self.db.run("UPDATE dojim_chats SET state='stopped', why=? WHERE rule_id=? AND state IN ('wait1','wait2')",
+                    (why, rid))
+
+    # ------------------------------------------------------------ fon
+    def interval(self) -> int:
+        acc = self.pusher.account()
+        busy = any(self.ready(r, acc) for r in self.rules()) or self.db.scalar(
+            "SELECT COUNT(*) FROM dojim_chats WHERE state IN ('wait1','wait2')")
+        return FAST if busy else SLOW
+
+    async def loop(self) -> None:
+        NO_PIN.set(True)                                  # fonda PIN so'ralmaydi (eslab qolingani bo'lsa — o'zi)
+        while True:
+            try:
+                if (self.db.get("crm_bot") or "").strip() and self.hub.client_of(self.pusher.account()) is not None:
+                    await self.tick()
+            except asyncio.CancelledError:
+                raise
+            except CrmError as exc:
+                self.last_error = str(exc)[:160]
+            except Exception as exc:
+                log.exception("Avto-dojim")
+                self.last_error = type(exc).__name__
+            await self._sleep(self.interval())
+
+    async def tick(self) -> dict:
+        """Bir aylanish: ro'yxat → yangi lidlar (📣 Push uchun) → egasining matni → vaqti kelgan qadamlar."""
+        acc = self.pusher.account()
+        now = int(self.clock())
+        rules = {r["id"]: r for r in self.rules()}
+        live = [r for r in rules.values() if self.ready(r, acc)]
+        sess = self.hub.session(acc)
+        rows = await sess.chats("all", pv=bool(live))
+        if now - self._fd_ts >= FD_EVERY or self._fd_ts > now:
+            self._fd, self._fd_ts = await self.pusher.fd_chats(sess), now
+        fd = self._fd
+        self.pusher.note_seen(acc, rows, fd, now)
+        by = {r["chat"]: r for r in rows}
+        out = {"new": 0, "sent1": 0, "sent2": 0, "answered": 0, "failed": 0}
+        busy = {r["chat"] for r in self.db.all("SELECT chat FROM dojim_chats WHERE acc_id=? AND state IN "
+                                                "('wait1','wait2')", (acc,))}
+        ours: dict[str, int] = {}                         # botning o'zi yuborgani (dojim yoki Push) — matn emas
+        for r in self.db.all("SELECT chat, MAX(sent1, sent2) t FROM dojim_chats WHERE acc_id=? AND t0>=? UNION ALL "
+                             "SELECT chat, ts FROM crm_push_got WHERE acc_id=? AND ts>=?",
+                             (acc, now - 86400, acc, now - 86400)):
+            ours[r["chat"]] = max(ours.get(r["chat"], 0), r["t"] or 0)
+        for r in rows:                                    # egasining matni — oxirgi xabar, bizniki, yangi
+            if not live or not r.get("out") or r["chat"] in busy or r["chat"] in fd or r["at"] < now - FRESH \
+                    or r["at"] <= ours.get(r["chat"], -OWN_GAP) + OWN_GAP:
+                continue
+            rule = next((x for x in live if hit(x["trig"], r.get("pv", ""), r.get("pvb", ""))), None)
+            if rule is None:
+                continue
+            due = r["at"] + random.randint(rule["d1_lo"] * 60, rule["d1_hi"] * 60)
+            cur = self.db.run("INSERT OR IGNORE INTO dojim_chats(acc_id, chat, t0, rule_id, due1) VALUES(?,?,?,?,?)",
+                              (acc, r["chat"], r["at"], rule["id"], due))
+            out["new"] += cur.rowcount > 0
+        for r in rows:                                    # qisqa ko'rinish shu yerda tashlanadi
+            r.pop("pv", None)
+            r.pop("pvb", None)
+        for p in self.db.all("SELECT * FROM dojim_chats WHERE acc_id=? AND state IN ('wait1','wait2') ORDER BY due1",
+                             (acc,)):
+            rule = rules.get(p["rule_id"])
+            state, due = p["state"], p["due1"] if p["state"] == "wait1" else p["due2"]
+            if now < due:
+                continue
+            key = (p["acc_id"], p["chat"], p["t0"])
+            if rule is None or rule["off"] or rule["acc_id"] != acc:
+                self._set(key, "stopped", "qoida o'chirilgan")
+                continue
+            if p["chat"] in fd:
+                self._set(key, "stopped", "lid FD'da")
+                continue
+            if now > due + LATE:
+                self._set(key, "stopped", "kechikdi (bot yoki CRM ishlamagan)")
+                continue
+            row = by.get(p["chat"])
+            if state == "wait2":                          # shablondan keyin hech kim yozmagan bo'lsagina
+                if row is None or row["unread"] > 0 or not row.get("out") or row["at"] > p["sent1"] + OWN_GAP:
+                    self._set(key, "answered", "javob yozildi" if row is not None else "ro'yxatda ko'rinmadi")
+                    out["answered"] += 1
+                    continue
+            tid, texts = (rule["tid"], bool(rule["tpl_texts"])) if state == "wait1" else (rule["tid2"], True)
+            try:
+                await sess.send_template(p["chat"], tid, step_key(*key, 1 if state == "wait1" else 2), texts)
+            except CrmError as exc:
+                self._set(key, "failed", str(exc)[:160])
+                out["failed"] += 1
+                log.warning("Avto-dojim %s → %s: %s", acc, p["chat"], exc)
+                continue
+            sent = int(self.clock())
+            if state == "wait1":
+                nxt = "wait2" if rule["tid2"] else "done"
+                self.db.run("UPDATE dojim_chats SET sent1=?, due2=?, state=? WHERE acc_id=? AND chat=? AND t0=?",
+                            (sent, sent + rule["d2"] * 60, nxt, *key))
+                out["sent1"] += 1
+            else:
+                self.db.run("UPDATE dojim_chats SET sent2=?, state='done' WHERE acc_id=? AND chat=? AND t0=?",
+                            (sent, *key))
+                out["sent2"] += 1
+        self.db.run("DELETE FROM dojim_chats WHERE state NOT IN ('wait1','wait2') AND t0<?", (now - KEEP_DAYS * 86400,))
+        self.last_ok, self.last_error = now, ""
+        return out
+
+    def _set(self, key: tuple, state: str, why: str) -> None:
+        self.db.run("UPDATE dojim_chats SET state=?, why=? WHERE acc_id=? AND chat=? AND t0=?", (state, why, *key))

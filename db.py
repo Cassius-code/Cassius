@@ -436,6 +436,39 @@ CREATE TABLE IF NOT EXISTS crm_runs (
     slot TEXT NOT NULL DEFAULT '', push_id INTEGER, total INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL DEFAULT 0,
     failed INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'running', note TEXT NOT NULL DEFAULT ''
 );
+-- 👥 xodim CRM'i (egasi, 2026-12-09): bizning shablon → xodim CRM'idagi nusxasi (✏️ nomi va 🗑 o'chirish u yerda ham)
+CREATE TABLE IF NOT EXISTS crm_mirror (
+    src TEXT PRIMARY KEY, dst TEXT NOT NULL, folder TEXT NOT NULL DEFAULT '', bot TEXT NOT NULL DEFAULT '',
+    acc_id INTEGER NOT NULL DEFAULT 0, ts INTEGER NOT NULL DEFAULT 0
+);
+-- 📣 Push: chat CRM'da birinchi ko'ringan va oxirgi marta FD'da ko'ringan vaqti (yangi lidga o'sha kuni Push yo'q)
+CREATE TABLE IF NOT EXISTS crm_seen (
+    acc_id INTEGER NOT NULL, chat TEXT NOT NULL, first_ts INTEGER NOT NULL DEFAULT 0, fd_ts INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (acc_id, chat)
+);
+-- ⏱ Avto-dojim (egasi, 2026-12-09): egasining matni → N daqiqa → shablon → javob bo'lmasa → matn
+CREATE TABLE IF NOT EXISTS dojim_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, trig TEXT NOT NULL DEFAULT '', d1_lo INTEGER NOT NULL DEFAULT 10,
+    d1_hi INTEGER NOT NULL DEFAULT 20, tid TEXT NOT NULL DEFAULT '', tpl_title TEXT NOT NULL DEFAULT '',
+    tpl_kind TEXT NOT NULL DEFAULT '', tpl_texts INTEGER NOT NULL DEFAULT 0, d2 INTEGER NOT NULL DEFAULT 60,
+    text2 TEXT NOT NULL DEFAULT '', tid2 TEXT NOT NULL DEFAULT '', acc_id INTEGER NOT NULL DEFAULT 0,
+    off INTEGER NOT NULL DEFAULT 0, created_ts INTEGER NOT NULL DEFAULT 0
+);
+-- ⏱ har lid: qaysi qoida, qachon (xabar matni yozilmaydi — faqat chat ID va vaqtlar)
+CREATE TABLE IF NOT EXISTS dojim_chats (
+    acc_id INTEGER NOT NULL, chat TEXT NOT NULL, t0 INTEGER NOT NULL, rule_id INTEGER NOT NULL,
+    due1 INTEGER NOT NULL DEFAULT 0, sent1 INTEGER NOT NULL DEFAULT 0, due2 INTEGER NOT NULL DEFAULT 0,
+    sent2 INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'wait1', why TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (acc_id, chat, t0)
+);
+-- 📥 guruhdan ko'chirilgan xabarlar (qayta ko'chirilmaydi) va bot qo'shilgan guruhlar
+CREATE TABLE IF NOT EXISTS tpl_import (
+    src TEXT PRIMARY KEY, tid TEXT NOT NULL DEFAULT '', folder TEXT NOT NULL DEFAULT '', ts INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS bot_groups (
+    chat_id INTEGER PRIMARY KEY, title TEXT NOT NULL DEFAULT '', forum INTEGER NOT NULL DEFAULT 0,
+    ts INTEGER NOT NULL DEFAULT 0, left_ts INTEGER NOT NULL DEFAULT 0
+);
 """
 
 

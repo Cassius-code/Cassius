@@ -334,9 +334,14 @@ def build_router(ctx) -> Router:
     # ───────────── bot guruhga qo'shildi
     @r.my_chat_member(F.chat.type.in_(GROUPS))
     async def on_added(ev: ChatMemberUpdated) -> None:
+        from .panel_import import note_group
         new = ev.new_chat_member.status
+        if new in ("left", "kicked"):
+            note_group(ctx.db, ev.chat, False)
+            return
         if new not in ("member", "administrator") or ev.old_chat_member.status in ("member", "administrator"):
             return
+        note_group(ctx.db, ev.chat, True)                  # 📥 shablonlarni CRM'ga ko'chirish uchun
         if is_proyob(ctx, ev.chat.id):
             return
         def build():                                       # har egaga o'z tilida
@@ -344,9 +349,12 @@ def build_router(ctx) -> Router:
             L = (lambda uz, ru: ru if lang == "ru" else uz)
             text = ui.join(f"<b>➕ {L('BOT GURUHGA QO‘SHILDI', 'БОТА ДОБАВИЛИ В ГРУППУ')}</b>", "", card(
                 [f"👥 {h(ev.chat.title or '')} · <code>{ev.chat.id}</code>",
-                 L("Shu guruh «Проёб» bo'lsinmi? (xodimlar, kassa cheklari, zaderjkalar shu yerda)",
-                   "Сделать эту группу «Проёб»? (сотрудники, чеки кассы, задержки — здесь)")]))
-            return text, kb([(L("✅ Ha, «Проёб»", "✅ Да, «Проёб»"), f"sgset:{ev.chat.id}")],
+                 L("Shu guruhdagi shablonlarni CRM'ga ko'chiraymi? (har bo'lim — CRM'da papka)",
+                   "Перенести шаблоны из этой группы в CRM? (каждый раздел — папка в CRM)"),
+                 L("Yoki shu guruh «Проёб» bo'lsinmi? (xodimlar, kassa cheklari, zaderjkalar shu yerda)",
+                   "Или сделать эту группу «Проёб»? (сотрудники, чеки кассы, задержки — здесь)")]))
+            return text, kb([(L("📥 Shablonlarni CRM'ga ko'chirish", "📥 Перенести шаблоны в CRM"), f"xi:g:{ev.chat.id}")],
+                            [(L("✅ Ha, «Проёб»", "✅ Да, «Проёб»"), f"sgset:{ev.chat.id}")],
                             [(L("✖️ Yo'q", "✖️ Нет"), f"sgno:{ev.chat.id}")])
         await ctx.notifier.send_keyed(ctx.notifier.owner_ids(), build, key=f"grp:{ev.chat.id}")
 

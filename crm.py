@@ -15,9 +15,12 @@ kerak; Push shablonlari oddiy shablonlarga aralashmasin — alohida». Shuning u
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextvars
+import hashlib
 import json
 import logging
+import os
 import uuid
 from html.parser import HTMLParser
 from urllib.parse import quote, urljoin, urlsplit
@@ -36,6 +39,31 @@ REFUSED = (409, 422)                       # CRM: «bu matn shu holicha ketmaydi
 
 
 NO_PIN: contextvars.ContextVar = contextvars.ContextVar("crm_no_pin", default=False)   # panel ekrani: PIN so'ralmasin
+
+
+# 🔐 CRM PIN'i eslab qolinadi (egasi, 2026-12-09: «pinni ko'p so'rayabdi, uni eslab qolsin»): CRM seansi 2 soat
+# ishlatilmasa yopiladi va qayta kirishda PIN so'raydi — bot uni o'zi kiritadi. Bazada ochiq yozilmaydi: bot
+# tokenidan olingan kalit bilan shifrlanadi (💾 zaxira nusxadan PIN o'qib bo'lmaydi). Hech qayerga log qilinmaydi.
+def _pin_secret() -> bytes:
+    return hashlib.sha256(("rdcontrol-crm-pin:" + (os.environ.get("BOT_TOKEN") or "")).encode()).digest()
+
+
+def seal(pin: str) -> str:
+    key = _pin_secret()
+    return "v1:" + base64.b64encode(bytes(b ^ key[i % len(key)] for i, b in enumerate(pin.encode()))).decode()
+
+
+def unseal(blob: str) -> str:
+    """Saqlangan PIN (bo'lmasa yoki ochilmasa — bo'sh: token o'zgargan bo'lsa PIN qaytadan so'raladi)."""
+    if not (blob or "").startswith("v1:"):
+        return ""
+    try:
+        raw = base64.b64decode(blob[3:])
+        key = _pin_secret()
+        pin = bytes(b ^ key[i % len(key)] for i, b in enumerate(raw)).decode()
+    except Exception:
+        return ""
+    return pin if len(pin) == 6 and pin.isdigit() else ""
 
 
 class CrmError(Exception):
@@ -71,25 +99,78 @@ def _ts(v) -> int:
 
 
 class _Rows(HTMLParser):
-    """Chatlar ro'yxati: faqat <a class="crow" data-chat data-at data-unread> belgilari; ichidagi yozuv o'qilmaydi."""
+    """Chatlar ro'yxati: <a class="crow" data-chat data-at data-unread> belgilari va oxirgi xabar kimniki (✓ belgisi —
+    bizniki). Oxirgi xabarning qisqa ko'rinishi faqat ⏱ Avto-dojim so'rasa olinadi (pv=True): egasining matni bilan
+    solishtiriladi va tashlab yuboriladi — hech qayerga yozilmaydi (egasi, 2026-12-09: «faqat shu matnni ko'rishi kerak»).
+    Ism, raqam, teglar o'qilmaydi."""
 
-    def __init__(self):
+    SKIP = {"tagx", "pk", "un", "pinb"}                     # teglar, belgilar — matn emas
+
+    def __init__(self, pv: bool = False):
         super().__init__(convert_charrefs=True)
         self.rows: list[dict] = []
+        self.want_pv = pv
+        self.cur: dict | None = None
+        self.span = self.skip = self.bold = 0
+        self.text: list[str] = []
+        self.btext: list[str] = []
 
     def handle_starttag(self, tag, attrs):
-        if tag != "a":
-            return
         d = {k: (v or "") for k, v in attrs}
         cls = d.get("class", "").split()
-        if "crow" not in cls or "tplrow" in cls or not d.get("data-chat"):
+        if tag == "a":
+            self.cur = None
+            if "crow" not in cls or "tplrow" in cls or not d.get("data-chat"):
+                return
+            try:
+                unread = int(float(d.get("data-unread") or 0))
+            except ValueError:
+                unread = 0
+            self.cur = {"chat": d["data-chat"], "at": _ts(d.get("data-at")), "unread": unread,
+                        "pinned": "data-pinned" in d, "out": False}
+            if self.want_pv:
+                self.cur.update(pv="", pvb="")
+            self.span = self.skip = self.bold = 0
+            self.rows.append(self.cur)
             return
-        try:
-            unread = int(float(d.get("data-unread") or 0))
-        except ValueError:
-            unread = 0
-        self.rows.append({"chat": d["data-chat"], "at": _ts(d.get("data-at")), "unread": unread,
-                          "pinned": "data-pinned" in d})
+        if self.cur is None:
+            return
+        if tag == "i" and "tick" in cls:
+            self.cur["out"] = True                          # ✓ — oxirgi xabar bizniki
+        if not self.want_pv:
+            return
+        if tag == "span":
+            if self.span:
+                self.span += 1
+                if self.skip or self.SKIP & set(cls):
+                    self.skip += 1
+            elif "pv" in cls:
+                self.span, self.text, self.btext = 1, [], []
+        elif tag == "b" and self.span and not self.skip:
+            self.bold += 1
+
+    def handle_endtag(self, tag):
+        if tag == "a":
+            self.cur = None
+            self.span = self.skip = self.bold = 0
+            return
+        if self.cur is None or not self.span:
+            return
+        if tag == "span":
+            if self.skip:
+                self.skip -= 1
+            self.span -= 1
+            if not self.span:
+                self.cur["pv"] = " ".join("".join(self.text).split())
+                self.cur["pvb"] = " ".join("".join(self.btext).split())
+        elif tag == "b" and self.bold:
+            self.bold -= 1
+
+    def handle_data(self, data):
+        if self.cur is not None and self.span and not self.skip:
+            self.text.append(data)
+            if self.bold:
+                self.btext.append(data)
 
 
 class _Tpls(HTMLParser):
@@ -147,8 +228,8 @@ def parse_statuses(html: str) -> list[tuple[str, str]]:
     return p.items
 
 
-def parse_rows(html: str) -> list[dict]:
-    p = _Rows()
+def parse_rows(html: str, pv: bool = False) -> list[dict]:
+    p = _Rows(pv)
     p.feed(html)
     p.close()
     seen, out = set(), []
@@ -172,13 +253,17 @@ def send_key(acc_id: int, chat: str, push_id: int) -> str:
 
 
 class CrmSession:
-    """Bitta akkauntning CRM seansi. ask_pin(note) -> PIN yoki None (egasidan so'raladi; saqlanmaydi)."""
+    """Bitta akkauntning CRM seansi. ask_pin(note) -> PIN yoki None (egasidan so'raladi). pins — (olish, saqlash,
+    unutish): to'g'ri kelgan PIN eslab qolinadi va keyingi kirishda egasidan so'ralmaydi."""
 
-    def __init__(self, client, bot_username: str, key: str = "", session_factory=None, on_key=None):
+    def __init__(self, client, bot_username: str, key: str = "", session_factory=None, on_key=None, pins=None):
         self.client = client
         self.bot = bot_username
         self.key = key or ""
-        self.on_key = on_key                                # yangi qurilma kaliti — bazaga (PIN emas)
+        self.on_key = on_key                                # yangi qurilma kaliti — bazaga
+        self.pins = pins
+        self._pin_used = ""                                 # shu kirishda CRM'ga berilgan PIN (to'g'ri kelsa — saqlanadi)
+        self._pin_saved_tried = False
         self._make = session_factory
         self.s = None
         self.origin = ""
@@ -211,12 +296,15 @@ class CrmSession:
             base = CP.clean(await CP.menu_url(self.client, self.bot))
             p = urlsplit(base)
             self.origin = f"{p.scheme}://{p.netloc}"
+            self._pin_used, self._pin_saved_tried = "", False
             self.key = await CP.sign_in(self.s, self.client, self.bot, self.key, self._pin)
         except CP.ProbeError as exc:
             await self.close()
             raise CrmError(str(exc)) from None
         if self.on_key is not None:
             self.on_key(self.key or "")
+        if self._pin_used and self.pins is not None:        # PIN to'g'ri keldi — eslab qolinadi
+            self.pins[1](self._pin_used)
         async with self.s.get(self.origin + "/chats", allow_redirects=True) as r:
             if "/auth/" in r.url.path:
                 await self.close()
@@ -228,9 +316,19 @@ class CrmSession:
             await self._fresh_csrf()
 
     async def _pin(self, note: str):
+        saved = self.pins[0]() if self.pins is not None else ""
+        if saved and not self._pin_saved_tried:
+            self._pin_saved_tried = True
+            self._pin_used = saved
+            return saved                                    # eslab qolingan PIN — egasidan so'ralmaydi (ekranda ham)
+        if saved and self._pin_used == saved:               # eslab qolingan PIN to'g'ri kelmadi — unutiladi
+            self.pins[2]()
+            note = "Eslab qolingan PIN to'g'ri kelmadi (CRM'da PIN o'zgargan bo'lsa kerak)" + (f". {note}" if note else "")
         if self.ask_pin is None or NO_PIN.get():
             return None                                     # PIN so'raydigan odam yo'q — sign_in «PIN kiritilmadi»
-        return await self.ask_pin(note)
+        pin = await self.ask_pin(note)
+        self._pin_used = pin or ""
+        return pin
 
     async def _fresh_csrf(self) -> None:
         async with self.s.get(self.origin + "/api/v1/csrf", headers={"X-Requested-With": "crm"}) as r:
@@ -355,10 +453,11 @@ class CrmSession:
         return str(tid)
 
     # ------------------------------------------------------------ chatlar va yuborish
-    async def chats(self, folder: str = "all", status: str = "") -> list[dict]:
+    async def chats(self, folder: str = "all", status: str = "", pv: bool = False) -> list[dict]:
+        """pv — oxirgi xabarning qisqa ko'rinishi ham (faqat ⏱ Avto-dojim: egasining matni bilan solishtirish uchun)."""
         html = await self.call("GET", f"/chats/list?folder={quote(folder)}&q=&status={quote(status, safe='')}"
                                       "&tag=&pick=&view=&who=&open=", text=True)
-        return parse_rows(html)
+        return parse_rows(html, pv)
 
     async def statuses(self) -> list[tuple[str, str]]:
         """Lid statuslari (qiymat, nomi) — CRM'dagi «Статус» filtri. Kirishda olinadi; bo'lmasa — qayta kiriladi."""
@@ -400,7 +499,7 @@ class CrmHub:
         self.userbot = userbot
         self.pool = pool
         self.session_factory = session_factory
-        self._s: dict[int, CrmSession] = {}
+        self._s: dict[tuple[int, str], CrmSession] = {}
 
     def bot_username(self) -> str:
         return (self.db.get("crm_bot") or "").strip()
@@ -412,19 +511,38 @@ class CrmHub:
             return None
         return getattr(src, "client", None)
 
-    def session(self, acc_id: int, ask_pin=None) -> CrmSession:
-        bot = self.bot_username()
+    def _bot(self, bot: str | None) -> str:
+        return (bot or self.bot_username()).strip().lstrip("@")
+
+    def _pin_name(self, acc_id: int, bot: str | None = None) -> str:
+        return f"crm_pin:{acc_id}:{self._bot(bot).lower()}"
+
+    def pin_saved(self, acc_id: int, bot: str | None = None) -> bool:
+        return bool(unseal(self.db.get(self._pin_name(acc_id, bot))))
+
+    def pin_forget(self, acc_id: int, bot: str | None = None) -> None:
+        self.db.set(self._pin_name(acc_id, bot), "")
+
+    def _pins(self, acc_id: int, bot: str):
+        n = self._pin_name(acc_id, bot)
+        return (lambda: unseal(self.db.get(n)), lambda p: self.db.set(n, seal(p)), lambda: self.db.set(n, ""))
+
+    def session(self, acc_id: int, ask_pin=None, bot: str | None = None) -> CrmSession:
+        """bot — boshqa CRM (xodimniki, 👥); berilmasa — asosiy CRM boti (⚙️ → 🔗 CRM → 🤖)."""
+        main = self.bot_username()
+        bot = self._bot(bot)
         if not bot:
             raise CrmError("CRM boti ko'rsatilmagan — ⚙️ Sozlamalar → 🔗 CRM → 🤖 CRM boti")
         client = self.client_of(acc_id)
         if client is None:
             raise CrmError("akkaunt ulanmagan")
-        s = self._s.get(acc_id)
-        if s is None or s.client is not client or s.bot != bot:
-            key_name = f"crm_key:{acc_id}"
+        k = (acc_id, bot.lower())
+        s = self._s.get(k)
+        if s is None or s.client is not client:
+            key_name = f"crm_key:{acc_id}" if bot.lower() == main.lstrip("@").lower() else f"crm_key:{acc_id}:{bot.lower()}"
             s = CrmSession(client, bot, self.db.get(key_name), self.session_factory,
-                           on_key=lambda k, n=key_name: self.db.set(n, k))
-            self._s[acc_id] = s
+                           on_key=lambda v, n=key_name: self.db.set(n, v), pins=self._pins(acc_id, bot))
+            self._s[k] = s
         if ask_pin is not None:                             # ishlab turgan Push'ning PIN so'rovchisi o'chmasin
             s.ask_pin = ask_pin
         return s
