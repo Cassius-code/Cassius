@@ -17,7 +17,7 @@ bo'limida» (2026-12-09).
   📥 guruhdan ko'chirish (pastda, «📎 Shablonlar» va «📥 Guruhdan» bo'limlari).
 - **⏱ Avto-dojim** — CRM'da lidga o'z matningizni yozasiz → bot N daqiqadan keyin shablon yuboradi → javob bo'lmasa —
   yana matn (pastda, «⏱ Avto-dojim» bo'limi).
-- **⚙️ Sozlamalar:** 🔗 CRM (CRM boti, akkaunt, 🔐 kirishni tekshirish va eslab qolingan PIN, 👥 Xodim CRM — 📣 Push ham,
+- **⚙️ Sozlamalar:** 🔗 CRM (CRM boti, akkaunt, 🔐 kirishni tekshirish va eslab qolingan PIN, 👥 Sherik CRM — 📣 Push ham,
   📎 Shablonlar ham, ⏱ Avto-dojim ham shu orqali),
   📲 Akkauntlar (Telegram akkauntlarini ulash; CRM qaysi biri orqali — ⚙️ → 🔗 CRM → 📲 Akkaunt),
   🤝 Sheriklar (hammamiz 👑 xo'jayin: yangi sherik — kontakt, @username yoki ID, daraja so'ralmaydi; eski darajasi
@@ -486,13 +486,20 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
   💾 zaxira nusxadan PIN o'qib bo'lmaydi, token o'zgarsa — qaytadan so'raladi). Eslab qolingani to'g'ri kelmasa
   (CRM'da PIN o'zgargan) — unutiladi va egasidan so'raladi (sababi bilan). 🔗 CRM'da: «🔐 PIN — ✅ eslab qolingan» va
   «🗑 PIN unutilsin».
-- **👥 Xodim CRM** (egasi: «man shablon qo'shsam, u nargi botdan foydalanayotgan xodimning CRM'ida ham qo'shilsin»;
-  xodim — boshqa CRM botida): 🤖 xodimning CRM boti (o'zimizniki bo'lmasin) va 📲 akkaunt (xodimning o'z akkaunti — botga
-  ⚙️ → 📲 Akkauntlar orqali ulangan bo'lishi kerak), 🔐 bir marta tekshirish (PIN eslab qolinadi). Keyin 📎 Shablonlar'ga
-  qo'shilgan (📥 guruhdan ko'chirilgan ham) har shablon xodim CRM'ida ham o'sha nomli papkaga qo'shiladi (uning «Мои»
-  bo'limi); ✏️ nomi va 🗑 o'chirish u yerda ham takrorlanadi. Natija shu ekranda: «👥 Xodim CRM'ida ham ✅» yoki sababi
-  (bizning CRM'ga baribir qo'shiladi). ⏸ — vaqtincha to'xtatish. Bazada faqat ikki shablon ID'si bog'lanadi
-  (`crm_mirror`). Ulanishdan oldingi shablonlar o'z-o'zidan ko'chmaydi.
+- **👥 Sherik CRM** (egasi: «man shablon qo'shsam, u nargi botdan foydalanayotgan xodimning CRM'ida ham qo'shilsin»;
+  keyin: «sherigimni ham ulasam, mandagi shablonlar unga ham o'tsin» — sherik o'sha CRM botiga boshqa Telegram akkaunt
+  bilan kiradi, bazasi alohida). 🤖 CRM boti — odatda bizniki bilan bir xil («🤖 Bizniki bilan bir xil»); boshqa bot
+  bo'lsa — username'i. 📲 akkaunt — sherikning o'z Telegram akkaunti (botga ⚙️ → 📲 Akkauntlar orqali ulangan bo'lishi
+  kerak; bot CRM'ga o'zi kiradigan akkauntni tanlab bo'lmaydi — «· bizniki»), 🔐 bir marta tekshirish (PIN eslab
+  qolinadi). Keyin 📎 Shablonlar'ga qo'shilgan (📥 guruhdan ko'chirilgan ham) har shablon sherik CRM'ida ham o'sha nomli
+  papkaga qo'shiladi (uning «Мои» bo'limi); ✏️ nomi va 🗑 o'chirish u yerda ham takrorlanadi. Natija shu ekranda:
+  «👥 Sherik CRM'ida ham ✅» yoki sababi (bizning CRM'ga baribir qo'shiladi). ⏸ — vaqtincha to'xtatish.
+  **📤 Hammasini ko'chirish** — oldin qo'shilgan shablonlarni ham bir marta ko'chiradi: o'z papkalarimizdagi (📣 «PUSH»siz)
+  o'zimizning shablonlar — o'sha nomli papkalarga, fayli bilan. Zanjir va albom ko'chmaydi (CRM ularni bir bo'lakda
+  bermaydi — CRM'da qo'lda), jamoa/umumiy shablonlar — sherikka o'zi ko'rinadi. Natija shu chatga: ✅ ko'chirildi,
+  ⏭ oldin ko'chirilgan, ⛓ zanjir/albom, 📦 50 MB dan katta, ✖️ bo'lmadi (sababi bilan; ketma-ket 3 ta bo'lmasa —
+  to'xtaydi, qayta bosilsa qolganidan davom etadi). Qayta bosilsa hech narsa ikki marta ko'chmaydi. Bazada faqat ikki
+  shablon ID'si bog'lanadi (`crm_mirror`); nom va fayl faqat ko'chirish paytida xotirada.
 
 1. **⚙️ Push sozlamalari** — 🔢 bir martada nechta (0 — hammasiga), ⚡ tezlik, ⏱ bo'lib yuborish, ⏳ jim turgan,
    🔁 takror (kamida 3 soat), 🗓 davr (7 / 14 / 30 / 60 kun, hammasi yoki 📆 sana oralig'i), ⛓ zanjir (yoqilgan),
@@ -582,7 +589,8 @@ Bosh menyudagi **📎 Shablonlar** — CRM'dagi oddiy shablonlar: chatda 📎 �
    - **🗑 O'chirish** — avval so'raydi («🗑 Ha, o'chirilsin» / «✖️ Yo'q»), keyin CRM'ning o'z «Удалить»i. Natija
      papka ekranida: «🗑 «nom» o'chirildi».
    - Jamoaning (o'zimizniki bo'lmagan) shablonini faqat ko'rish mumkin — kartada «🔒».
-4. **👥 Xodim CRM** ulangan bo'lsa (⚙️ → 🔗 CRM → 👥) — qo'shish, ✏️ nomi va 🗑 o'chirish xodim CRM'ida ham.
+4. **👥 Sherik CRM** ulangan bo'lsa (⚙️ → 🔗 CRM → 👥) — qo'shish, ✏️ nomi va 🗑 o'chirish sherik CRM'ida ham;
+   oldingilari — 👥 → 📤 Hammasini ko'chirish.
 
 ## 📥 Guruhdan ko'chirish (📎 Shablonlar → 📥 Guruhdan)
 
@@ -608,7 +616,7 @@ shablonlarni CRM'ga ko'chirish kerak va har biriga nom berish kerak».
      bo'lmasa «Bo'lim 3». Panelda «⏳ Ko'chirilmoqda: 12/40», ⏹ — to'xtatish.
    Keyin nomni 📎 Shablonlar'da ✏️ bilan o'zgartirsa bo'ladi.
 5. Natija: ✅ nechta ko'chdi, ⏭ o'tkazildi, ✖️ bo'lmadi (sababi bilan: 50 MB dan katta fayl — nom ham so'ralmaydi;
-   CRM ketma-ket 3 marta rad etsa — to'xtaydi). 👥 Xodim CRM ulangan bo'lsa — u yerga ham. Qayta bosilsa — **faqat
+   CRM ketma-ket 3 marta rad etsa — to'xtaydi). 👥 Sherik CRM ulangan bo'lsa — u yerga ham. Qayta bosilsa — **faqat
    yangilari** ko'chadi (ko'chirilgani eslab qolinadi: bazada faqat «guruh:xabar ID → shablon ID», `tpl_import`).
    Kuzatish: guruhdagi xabar matni faqat xotirada (nom taklifi va shablon uchun), bazaga yozilmaydi.
    **To'xtagan joyidan** (egasi, 2026-12-09: «to'xtatib, keyin qaytsam — boshidan pereslat qilyapti»): ⏭ o'tkazilgani

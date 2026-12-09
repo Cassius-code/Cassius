@@ -9,7 +9,7 @@ shablonlar bor — unga botni qo'shib, u yerdagi shablonlarni CRM'ga ko'chirish 
   shablon. Nom: ⚡ avtomatik (xabar ostidagi yozuvning birinchi qatori yoki «Bo'lim 3») yoki ✍️ birma-bir — bot har
   birining o'zini (ovoz, video, rasm…) egaga yuboradi, egasi ko'rib-eshitib nom yozadi yoki taklifni bosadi. Keyin ✏️
   bilan o'zgartirsa bo'ladi.
-* Ko'chirilgani eslab qolinadi — qayta bosilsa faqat yangilari ko'chadi. 👥 xodim CRM'i ulangan bo'lsa — u yerga ham.
+* Ko'chirilgani eslab qolinadi — qayta bosilsa faqat yangilari ko'chadi. 👥 sherik CRM'i ulangan bo'lsa — u yerga ham.
 """
 from __future__ import annotations
 

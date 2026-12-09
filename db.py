@@ -436,7 +436,7 @@ CREATE TABLE IF NOT EXISTS crm_runs (
     slot TEXT NOT NULL DEFAULT '', push_id INTEGER, total INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL DEFAULT 0,
     failed INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'running', note TEXT NOT NULL DEFAULT ''
 );
--- 👥 xodim CRM'i (egasi, 2026-12-09): bizning shablon → xodim CRM'idagi nusxasi (✏️ nomi va 🗑 o'chirish u yerda ham)
+-- 👥 sherik CRM'i (egasi, 2026-12-09): bizning shablon → sherik CRM'idagi nusxasi (✏️ nomi va 🗑 o'chirish u yerda ham)
 CREATE TABLE IF NOT EXISTS crm_mirror (
     src TEXT PRIMARY KEY, dst TEXT NOT NULL, folder TEXT NOT NULL DEFAULT '', bot TEXT NOT NULL DEFAULT '',
     acc_id INTEGER NOT NULL DEFAULT 0, ts INTEGER NOT NULL DEFAULT 0
