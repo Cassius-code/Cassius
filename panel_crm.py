@@ -79,6 +79,11 @@ class Brief(dict):
         self._ts.pop(k, None)
         return super().pop(k, *d)
 
+    def left(self, k) -> float:
+        """Unutilishiga necha soniya qoldi (yo'q bo'lsa — 0)."""
+        t = self._ts.get(k)
+        return 0.0 if t is None else max(0.0, t + self.ttl - time.monotonic())
+
 
 PENDING: dict[int, dict] = {}                    # egasi → yuborgan media/matn (nom kutilmoqda); faqat xotirada
 STAT: dict[int, list] = {}                       # kim → ekrandagi CRM statuslari (tugmada — tartib raqami)

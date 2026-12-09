@@ -10,9 +10,10 @@ from datetime import datetime
 
 from . import ui
 from .crm import NO_PIN
-from .crm_dojim import FOLDER, MIN_TRIG, hit, norm, parse_delay
+from .crm_dojim import FAST, FOLDER, MIN_TRIG, SLOW, hit, norm, parse_delay
 from .panel_crm import (CRM_FIX, KIND_ICON, NAMES_WAIT, PREVIEW_WAIT, TNAME, TPL_PAGE, Brief, _acc_line, _crm_err,
                         _ready, _tpl_kind, all_sections, sec_label)
+from .timeutil import day_start
 from .ui import Req, card, h, kb, nav, on_input, screen, title
 
 log = logging.getLogger("panel_dojim")
@@ -21,6 +22,9 @@ WIZ: dict[int, int] = {}                          # kim → yaratilayotgan qoida
 PICK: dict[int, dict] = Brief(600)                # kim → shablon tanlash ro'yxati (tugmada — tartib raqami)
 T2: dict[str, str] = Brief(60)                    # 2-matn shabloni → matni (bazada yo'q: CRM'dan, bir daqiqaga)
 NAMES_TRY = [-1e9]
+SOON = 20                                         # bosh menyu: nom unutilishiga shuncha qolganda — fonda yangilanadi
+MENU_MAX = 5                                      # bosh menyuda shuncha qoida
+_BG: list = [None]                                # fonda nom yangilash (bittadan ortiq emas)
 Q1 = ((5, 10), (10, 20), (20, 40))
 Q2 = (30, 60, 120)
 
@@ -43,14 +47,15 @@ def _short(s: str, n: int = 32) -> str:
     return h(s[:n] + "…") if len(s) > n else h(s)
 
 
-async def _names(ctx, rules, force: bool = False) -> bool:
+async def _names(ctx, rules, force: bool = False, soon: bool = False) -> bool:
     """Shablon nomi va 2-matn bazada saqlanmaydi (egasi, 2026-12-09: «sen va server nomini ko'rmasin») — CRM'dan
-    olinib, faqat xotirada turadi. -> 2-matnlar CRM'dan olindimi."""
-    need1 = any(x["tid"] and x["tid"] not in TNAME for x in rules)
-    need2 = any(x["tid2"] and x["tid2"] not in T2 for x in rules)
+    olinib, faqat xotirada turadi. soon — unutilishiga oz qolganlari ham (bosh menyu nom yo'qolib-chiqib turmasin).
+    -> 2-matnlar CRM'dan olindimi."""
+    need1 = any(x["tid"] and (x["tid"] not in TNAME or soon and TNAME.left(x["tid"]) < SOON) for x in rules)
+    need2 = any(x["tid2"] and (x["tid2"] not in T2 or soon and T2.left(x["tid2"]) < SOON) for x in rules)
     if not (need1 or need2) or ctx.crm is None or not ctx.db.get("crm_bot") or ctx.crm.client_of(ctx.crm_pusher.account()) is None:
         return not need2
-    if not force and time.monotonic() - NAMES_TRY[0] < 60:    # CRM javob bermasa — ekran har safar kutmasin
+    if not force and time.monotonic() - NAMES_TRY[0] < (30 if soon else 60):   # CRM javob bermasa — ekran har safar kutmasin
         return False
     NAMES_TRY[0] = time.monotonic()
     if need1:
@@ -99,6 +104,82 @@ def _state(ctx, r: Req, x) -> str:
     if x["off"]:
         return "⏸"
     return "✅" if ctx.dojim.ready(x, ctx.crm_pusher.account()) else "⚠️"
+
+
+def _hm(ctx, ts: int) -> str:
+    t = datetime.fromtimestamp(ts, ctx.tz)
+    return f"{t:%H:%M}" if ts >= day_start(ctx.dojim.clock(), ctx.tz) else f"{t:%d.%m %H:%M}"
+
+
+def _outcome(ctx, r: Req, p) -> str:
+    """Oxirgi ko'rilgan matningizdan keyin nima bo'ldi / bo'ladi."""
+    st = p["state"]
+    if st == "wait1":
+        return r.L(f"⏳ shablon {_hm(ctx, p['due1'])} da ketadi", f"⏳ шаблон уйдёт в {_hm(ctx, p['due1'])}")
+    if st == "wait2":
+        return r.L(f"✅ shablon ketdi · ⏳ matn {_hm(ctx, p['due2'])} da", f"✅ шаблон ушёл · ⏳ текст в {_hm(ctx, p['due2'])}")
+    if st == "done":
+        return r.L("✅ ketdi", "✅ отправлено")
+    if st == "answered":
+        return r.L("✅ shablon ketdi · 💬 javob yozildi", "✅ шаблон ушёл · 💬 ответили")
+    if st == "failed":
+        return r.L("✖️ yuborilmadi", "✖️ не отправлено") + (f" ({_short(p['why'], 60)})" if p["why"] else "")
+    return "⏹ " + (_short(p["why"], 60) if p["why"] else r.L("to'xtatildi", "остановлено"))
+
+
+async def menu_lines(ctx, r: Req) -> list[str]:
+    """Bosh menyu (egasi, 2026-12-09: «shu kodi bilan nima ketishi ham ko'rinib tursin, bot xabarimni ko'rdimi yo'qmi
+    bilmayapman»): har matningiz → nima ketadi, bugun nechta ko'rdi, oxirgisi bilan nima bo'ldi. Jonli yangilanadi."""
+    dj = getattr(ctx, "dojim", None)
+    if dj is None:
+        return []
+    rules = dj.rules()
+    if not rules:
+        return [r.L("⏱ Avto-dojim — qoida yo'q (⏱ Avto-dojim → ➕ Yangi qoida)",
+                    "⏱ Авто-дожим — правил нет (⏱ Авто-дожим → ➕ Новое правило)")]
+    acc = ctx.crm_pusher.account()
+    shown = rules[:MENU_MAX]
+    bg = _BG[0]
+    if bg is None or bg.done():                           # nom yo'q yoki unutilay deb qolgan — fonda CRM'dan
+        _BG[0] = bg = asyncio.create_task(_names(ctx, shown, soon=True))
+    try:
+        await asyncio.wait_for(asyncio.shield(bg), 2)     # menyu kutib qolmasin: ulgurmasa — keyingi yangilanishda
+    except Exception:
+        pass
+    now = int(dj.clock())
+    every = FAST if any(dj.ready(x, acc) for x in rules) else SLOW
+    if ctx.crm is None or not ctx.db.get("crm_bot") or ctx.crm.client_of(acc) is None:
+        head = r.L("⚠️ CRM ulanmagan — bot matningizni ko'rmaydi", "⚠️ CRM не подключена — бот не видит ваш текст")
+    elif dj.last_error:
+        head = f"⚠️ CRM: {_short(dj.last_error, 80)}"
+    elif not dj.last_ok:
+        head = r.L("⏳ hali tekshirmadi", "⏳ ещё не проверял")
+    elif now - dj.last_ok > every * 2 + 60:
+        head = r.L(f"⚠️ {_hm(ctx, dj.last_ok)} dan beri tekshirmadi", f"⚠️ не проверял с {_hm(ctx, dj.last_ok)}")
+    else:
+        head = r.L(f"🟢 har daqiqada tekshiradi · oxirgi tekshiruv {_hm(ctx, dj.last_ok)}",
+                   f"🟢 проверяет каждую минуту · последняя проверка {_hm(ctx, dj.last_ok)}") if every == FAST else \
+            r.L(f"🟢 tekshirdi {_hm(ctx, dj.last_ok)}", f"🟢 проверил {_hm(ctx, dj.last_ok)}")
+    out = [f"⏱ {r.L('Avto-dojim', 'Авто-дожим')} — {head}"]
+    today = day_start(now, ctx.tz)
+    for n, x in enumerate(shown, 1):
+        out.append(f"{n}. {_state(ctx, r, x)} {summary(r, x)}")
+        if x["off"]:
+            continue
+        seen = ctx.db.scalar("SELECT COUNT(*) FROM dojim_chats WHERE acc_id=? AND rule_id=? AND t0>=?",
+                             (acc, x["id"], today))
+        last = ctx.db.one("SELECT * FROM dojim_chats WHERE acc_id=? AND rule_id=? ORDER BY t0 DESC LIMIT 1",
+                          (acc, x["id"]))
+        if not seen:
+            out.append("    👁 " + r.L("bugun hali ko'rmadi", "сегодня ещё не видел"))
+        else:
+            out.append("    👁 " + r.L(f"bugun ko'rdi: <b>{seen}</b>", f"сегодня видел: <b>{seen}</b>")
+                       + (f" · {r.L('oxirgi matningiz', 'ваш последний текст')} {_hm(ctx, last['t0'])} — "
+                          f"{_outcome(ctx, r, last)}"
+                          if last is not None else ""))
+    if len(rules) > MENU_MAX:
+        out.append(r.L(f"… yana {len(rules) - MENU_MAX} ta — ⏱ Avto-dojim", f"… ещё {len(rules) - MENU_MAX} — ⏱ Авто-дожим"))
+    return out
 
 
 @screen("xd", "full")

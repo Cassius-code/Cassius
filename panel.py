@@ -148,17 +148,20 @@ async def main_menu(ctx, r: Req):
     # «har bir bo'lim alohida»). 🚨 Nazorat, 💵 Kassa, 👥 Xodimlar,
     # 📊 Hisobotlar, 👥 Hozir ishda, 📅 Bugun kim qayerda va bugungi raqamlar (lidlar, zaderjka, cash) menyudan
     # yashirildi — kodi va ma'lumoti o'chmagan, kerak bo'lsa qaytariladi.
-    body = []
+    body, dojim = [], []
     if getattr(ctx, "crm_pusher", None) is not None:
         from .panel_crm import menu_lines
         body = menu_lines(ctx, r)
+        if r.can("full"):                       # ⏱ har matningiz → nima ketadi, bot ko'rdimi (egasi, 2026-12-09)
+            from .panel_dojim import menu_lines as dojim_lines
+            dojim = await dojim_lines(ctx, r)
     buttons = [(r.L("📣 Push", "📣 Пуш"), "u"), (r.L("📎 Shablonlar", "📎 Шаблоны"), "xt"),
                (r.L("⏱ Avto-dojim", "⏱ Авто-дожим"), "xd"),
                (r.L("⚙️ Sozlamalar", "⚙️ Настройки"), "s")] if r.can("full") else []
     rows = grid(buttons)
     lang_btn = (r.L("🌐 Русский язык", "🌐 O'zbek tili"), r.L("lang:ru", "lang:uz"))
     rows.append([lang_btn, (r.L("🔒 Qulflash", "🔒 Заблокировать"), "lk")] if r.owner else [lang_btn])
-    return (ui.join(head, "", card(body)) if body else head), kb(*rows)
+    return ui.join(head, "", card(body), card(dojim)), kb(*rows)
 
 
 # ───────────────────────── jonli panel: bosh menyu va Push o'z joyida yangilanib turadi

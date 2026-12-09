@@ -9,7 +9,8 @@ Egasi: «bu yerda xodimlar yo'q, biz bormiz. Biz o'zimizga o'zimiz xo'jayinmiz. 
 bo'limida» (2026-12-09).
 
 - **◆ Bosh menyu:** 📣 Push, 📎 Shablonlar, ⏱ Avto-dojim, ⚙️ Sozlamalar, 🌐 til, 🔒 Qulflash. Tepada — hozirgi Push,
-  ketayotgani (jonli son) yoki oxirgi natija va CRM akkaunti.
+  ketayotgani (jonli son) yoki oxirgi natija va CRM akkaunti; alohida kartada ⏱ Avto-dojim: har matningiz → nima
+  ketadi, bot bugun uni necha marta ko'rdi va oxirgisi bilan nima bo'ldi (pastda, «⏱ Avto-dojim»).
 - **📣 Push** — faqat Push: 🌅/☀️/🌙, ➕ Yangi Push, 📚 Push'lar, 🏷 Statuslar (🧊 javob bermaganlar ham), 🧾 Natija,
   ⚙️ Push sozlamalari (⛓ zanjir, 🧊). FD'dagi va bugun kelgan yangi lidga Push ketmaydi; baza sanasi yo'q.
 - **📎 Shablonlar** — CRM'dagi oddiy shablonlar: qo'shish, 👁 ko'rish, ✏️ nomini o'zgartirish, 🗑 o'chirish,
@@ -645,6 +646,17 @@ Karta: har qismini o'zgartirish, ⏸ to'xtatish / ▶️ yoqish, ✖️ 2-qadams
 o'chadi). Bot yuboradigan shablon yoki matn ichida sizning matningiz bo'lsa — qabul qilinmaydi (bot uni sizniki deb
 o'ylab, qayta-qayta yuborib qo'ymasin). Bir nechta qoida bo'lishi mumkin. ⏱ ekranida: 🟢 ishlayapti (oxirgi tekshiruv),
 ⏳ nechta lid kutilmoqda, bugun nechta shablon / matn ketdi, nechtasi javob berdi, ✖️ yuborilmaganlar sababi bilan.
+
+**◆ Bosh menyuda** (egasi, 2026-12-09: «shu kodi bilan nima ketishi ham ko'rinib tursin, bot xabarimni ko'rdimi yo'qmi
+bilmayapman») — alohida karta, jonli (5 soniyada bir) yangilanadi:
+- tepada: 🟢 har daqiqada tekshiradi · oxirgi tekshiruv 14:32 (yoki ⚠️ CRM xatosi / «14:20 dan beri tekshirmadi» /
+  «CRM ulanmagan — bot matningizni ko'rmaydi»);
+- har qoida (5 tagacha): «matningiz» → ⏱ 10–20 daq → 🎬 «shablon» → javob bo'lmasa ⏱ 60 daq → ✏️ «matn»;
+- ostida: 👁 bugun ko'rdi: 3 · oxirgi matningiz 14:30 — ⏳ shablon 14:45 da ketadi / ✅ shablon ketdi · ⏳ matn 15:45 da /
+  ✅ ketdi / ✅ shablon ketdi · 💬 javob yozildi / ⏹ matningizdan keyin yana yozildi / ✖️ yuborilmadi. Bugun
+  ko'rmagan bo'lsa — «👁 bugun hali ko'rmadi».
+Shablon nomi va 2-matn bu yerda ham bazadan emas — CRM'dan olinadi va xotirada 1 daqiqa turadi; menyu ochiq turganda
+bot ularni fonda yangilab turadi (menyu kutib qolmaydi).
 
 **Qanday ishlaydi:**
 - Bot har daqiqada (qoida bo'lmasa — 10 daqiqada) CRM chatlar ro'yxatini oladi: chat ID, oxirgi xabar vaqti, kimniki
