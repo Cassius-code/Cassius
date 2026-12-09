@@ -132,7 +132,27 @@ def _folder(label: str) -> str:
 
 
 def _done(ctx, gid: int) -> set:
+    """Ko'chirilgan va ⏭ o'tkazilgan (tid bo'sh) xabarlar — qayta ko'rsatilmaydi (egasi, 2026-12-09: «to'xtatib, keyin
+    qaytsam — boshidan pereslat qilyapti»)."""
     return {r["src"] for r in ctx.db.all("SELECT src FROM tpl_import WHERE src LIKE ?", (f"{gid}:%",))}
+
+
+def _skipped(ctx, gid: int) -> set:
+    return {r["src"] for r in ctx.db.all("SELECT src FROM tpl_import WHERE src LIKE ? AND tid=''", (f"{gid}:%",))}
+
+
+MEDIA_WORDS = ("golos", "голос", "ovoz", "voice", "audio", "аудио", "кружок", "krujok", "video", "видео", "rasm", "фото",
+               "photo")
+
+
+def usable(t: dict) -> list[dict]:
+    """Bo'limdagi shablon bo'ladigan xabarlar. Ovoz/video bo'limida (nomida «golos», «ovoz», «video»… bo'lsa yoki media
+    ko'pchilik bo'lsa) matnlar — izoh, shablon emas (egasi, 2026-12-09: «golos guruhida textlar bor — golosdan golos
+    olishi kerak, text emas»). Faqat matnli bo'lim — matnlari olinadi."""
+    media = sum(1 for m in t["msgs"] if m["kind"] != "text")
+    if media and (any(w in t["title"].lower() for w in MEDIA_WORDS) or media * 2 > len(t["msgs"])):
+        return [m for m in t["msgs"] if m["kind"] != "text"]
+    return t["msgs"]
 
 
 # ───────────────────────── ekranlar
@@ -144,7 +164,7 @@ async def import_home(ctx, r: Req):
     a = r.args
     if len(a) >= 2 and a[0] == "g" and a[1].lstrip("-").isdigit():
         return await _group(ctx, r, int(a[1]), a[2] if len(a) >= 3 else "", a[3] if len(a) >= 4 else "")
-    if a and a[0] in ("ok", "skip", "x"):
+    if a and a[0] in ("ok", "skip", "x", "go"):
         return _answer(r, a[0])
     ui.view(r, "xi")
     gs = groups(ctx)
@@ -210,6 +230,8 @@ async def _group(ctx, r: Req, gid: int, act: str = "", arg: str = ""):
     if act == "t" and arg.isdigit() and int(arg) < len(sc["topics"]):
         t = sc["topics"][int(arg)]
         t["on"] = not t["on"]
+    elif act == "us" and JOB.get("uid") != r.uid:        # ⏭ o'tkazilganlar yana ko'rsatilsin
+        ctx.db.run("DELETE FROM tpl_import WHERE src LIKE ? AND tid=''", (f"{gid}:%",))
     elif act in ("auto", "hand"):
         if JOB:
             return r.L("⏳ Boshqa ko'chirish ketyapti", "⏳ Уже идёт перенос")
@@ -218,16 +240,23 @@ async def _group(ctx, r: Req, gid: int, act: str = "", arg: str = ""):
         _start(ctx, r, sc, act == "hand")
         return None
     ui.view(r, f"xi:g:{gid}")
-    done = _done(ctx, gid)
+    done, skipped = _done(ctx, gid), _skipped(ctx, gid)
     lines = [f"📲 {r.L('O‘qiydi', 'Читает')}: {h(_acc_name(ctx, r, sc['acc']).removeprefix('📲 '))}"]
-    total = new = 0
+    total = new = sk = notes = 0
     for t in sc["topics"]:
-        n = len(t["msgs"])
-        k = sum(1 for m in t["msgs"] if f"{gid}:{m['id']}" in done)
+        use = usable(t)
+        n = len(use)
+        k = sum(1 for m in use if f"{gid}:{m['id']}" in done)
         total += n if t["on"] else 0
         new += (n - k) if t["on"] else 0
-    lines.append(r.L(f"Tanlangan bo'limlarda: <b>{total}</b> ta xabar, ko'chirilmagani — <b>{new}</b>",
-                     f"В выбранных разделах: <b>{total}</b> сообщений, не перенесено — <b>{new}</b>"))
+        sk += sum(1 for m in use if f"{gid}:{m['id']}" in skipped) if t["on"] else 0
+        notes += (len(t["msgs"]) - n) if t["on"] else 0
+    lines.append(r.L(f"Tanlangan bo'limlarda: <b>{total}</b> ta shablon, qolgani — <b>{new}</b>",
+                     f"В выбранных разделах: <b>{total}</b> шаблонов, осталось — <b>{new}</b>")
+                 + (r.L(f" (⏭ o'tkazilgan: {sk})", f" (⏭ пропущено: {sk})") if sk else ""))
+    if notes:
+        lines.append(r.L(f"✏️ Ovoz/video bo'limlaridagi {notes} ta matn olinmaydi — ular izoh.",
+                         f"✏️ {notes} текстов в разделах с голосовыми/видео не берутся — это пояснения."))
     if sc.get("capped"):
         lines.append(r.L(f"⚠️ Guruh katta — oxirgi {SCAN_MAX} ta xabar o'qildi.",
                          f"⚠️ Группа большая — прочитаны последние {SCAN_MAX} сообщений."))
@@ -239,16 +268,22 @@ async def _group(ctx, r: Req, gid: int, act: str = "", arg: str = ""):
                      "✍️ — бот присылает каждый, вы смотрите и называете. ⚡ — все сразу, название из подписи.</i>"))
     rows = []
     for i, t in enumerate(sc["topics"]):
-        k = sum(1 for m in t["msgs"] if f"{gid}:{m['id']}" in done)
-        rows.append([(("✅ " if t["on"] else "⚪ ") + f"📁 {t['title'][:26]} · {len(t['msgs'])}"
+        use = usable(t)
+        k = sum(1 for m in use if f"{gid}:{m['id']}" in done)
+        rows.append([(("✅ " if t["on"] else "⚪ ") + f"📁 {t['title'][:26]} · {len(use)}"
                       + (f" (✔️{k})" if k else ""), f"xi:g:{gid}:t:{i}")])
     if not sc["topics"]:
         lines.append(r.L("Guruhda shablon bo'ladigan xabar topilmadi.", "В группе нет сообщений для шаблонов."))
+    if running and JOB.get("hand"):                      # boshqa bo'limga chiqib ketgan bo'lsa — o'sha joyidan davom
+        rows.append([(r.L("▶️ Davom ettirish", "▶️ Продолжить"), "xi:go")])
     if running:
         rows.append([(r.L("⏹ Ko'chirishni to'xtatish", "⏹ Остановить перенос"), "xi:x")])
     elif new:
         rows.append([(r.L("✍️ Birma-bir: ko'rib, nom berib", "✍️ По одному: смотрю и называю"), f"xi:g:{gid}:hand")])
         rows.append([(r.L("⚡ Hammasini birdan (avtomatik nom)", "⚡ Все сразу (авто-названия)"), f"xi:g:{gid}:auto")])
+    if not running and skipped:
+        rows.append([(r.L(f"↩️ O'tkazilganlar yana chiqsin ({len(skipped)})", f"↩️ Вернуть пропущенные ({len(skipped)})"),
+                      f"xi:g:{gid}:us")])
     if not running:
         rows.append([(r.L("🔄 Qayta o'qish", "🔄 Перечитать"), f"xi:g:{gid}:re")])
     rows.append(nav(r, "xi"))
@@ -285,10 +320,10 @@ def _start(ctx, r: Req, sc: dict, hand: bool) -> None:
     L = (lambda uz, ru: ru if lang == "ru" else uz)
     gid = sc["gid"]
     JOB.clear()
-    JOB.update(uid=uid, stop=False, fut=None)
+    JOB.update(uid=uid, stop=False, fut=None, hand=hand)
     st = {"ok": 0, "skip": 0, "fail": 0, "why": "", "mirror": None, "cur": "", "last_edit": 0.0}
     done = _done(ctx, gid)
-    todo = [(t, m) for t in sc["topics"] if t["on"] for m in t["msgs"] if f"{gid}:{m['id']}" not in done]
+    todo = [(t, m) for t in sc["topics"] if t["on"] for m in usable(t) if f"{gid}:{m['id']}" not in done]
     big = sum(1 for _t, m in todo if m["size"] > BIN_MAX)      # CRM'ga sig'maydi — nom ham so'ralmaydi
     todo = [(t, m) for t, m in todo if m["size"] <= BIN_MAX]
     if big:
@@ -377,11 +412,15 @@ def _start(ctx, r: Req, sc: dict, hand: bool) -> None:
                 sug = suggest(m["kind"], m["text"], t["title"], num[(t["id"], m["id"])])
                 name = sug
                 if hand:
-                    what, val = await ask_name(client, t, m, sug, k)
+                    what, val = "go", ""
+                    while what == "go":                   # ▶️ Davom ettirish — o'sha xabar qaytadan ko'rsatiladi
+                        what, val = await ask_name(client, t, m, sug, k)
                     if what == "x" or JOB.get("stop"):
                         break
-                    if what == "skip":
+                    if what == "skip":                    # eslab qolinadi — keyingi safar qayta chiqmaydi
                         st["skip"] += 1
+                        ctx.db.run("INSERT OR REPLACE INTO tpl_import(src, tid, folder, ts) VALUES(?,'','',?)",
+                                   (f"{gid}:{m['id']}", int(time.time())))
                         continue
                     name = val if what == "name" else sug
                     await panel(True)

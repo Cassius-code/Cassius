@@ -610,6 +610,13 @@ shablonlarni CRM'ga ko'chirish kerak va har biriga nom berish kerak».
    CRM ketma-ket 3 marta rad etsa — to'xtaydi). 👥 Xodim CRM ulangan bo'lsa — u yerga ham. Qayta bosilsa — **faqat
    yangilari** ko'chadi (ko'chirilgani eslab qolinadi: bazada faqat «guruh:xabar ID → shablon ID», `tpl_import`).
    Kuzatish: guruhdagi xabar matni faqat xotirada (nom taklifi va shablon uchun), bazaga yozilmaydi.
+   **To'xtagan joyidan** (egasi, 2026-12-09: «to'xtatib, keyin qaytsam — boshidan pereslat qilyapti»): ⏭ o'tkazilgani
+   ham eslab qolinadi (bazada faqat ID) — qayta boshlansa ko'chirilgan ham, o'tkazilgan ham chiqmaydi; guruh ekranida
+   «qolgani — N (⏭ o'tkazilgan: K)» va «↩️ O'tkazilganlar yana chiqsin». ✍️ paytida boshqa bo'limga (📣 Push) chiqib
+   ketsangiz — guruh ekranida «▶️ Davom ettirish»: o'sha xabar qaytadan ko'rsatiladi.
+   **Ovoz/video bo'limidagi matnlar olinmaydi** (egasi: «golos guruhida textlar bor — golosdan golos olishi kerak, text
+   emas»): bo'lim nomida «golos», «ovoz», «голос», «video», «кружок»… bo'lsa yoki unda media ko'pchilik bo'lsa — matnlar
+   izoh deb o'tkazib yuboriladi (ekranda aytiladi). Faqat matnli bo'limdan matnlar olinadi.
    **Chat toza** (egasi, 2026-12-09: «nom beryapman, keyin u chatda turibdi — toza tursin»): ✍️ da ko'rsatilgan xabar
    nom berilgach (yoki ✅ / ⏭ / ⏹ dan keyin) chatdan o'chadi. CRM PIN so'rovi ham PIN yozilgach (yoki 3 daqiqa o'tib)
    o'chadi; siz yozgan PIN darhol o'chadi.
