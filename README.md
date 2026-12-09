@@ -11,7 +11,8 @@ bo'limida» (2026-12-09).
 - **◆ Bosh menyu:** 📣 Push, 📎 Shablonlar, ⚙️ Sozlamalar, 🌐 til, 🔒 Qulflash. Tepada — hozirgi Push, ketayotgani
   (jonli son) yoki oxirgi natija va CRM akkaunti.
 - **📣 Push** — faqat Push: 🌅/☀️/🌙, ➕ Yangi Push, 📚 Push'lar, 🏷 Statuslar, 🧾 Natija, ⚙️ Push sozlamalari.
-- **📎 Shablonlar** — CRM'dagi oddiy shablonlar (pastda, «📎 Shablonlar» bo'limi).
+- **📎 Shablonlar** — CRM'dagi oddiy shablonlar: qo'shish, 👁 ko'rish, ✏️ nomini o'zgartirish, 🗑 o'chirish (pastda,
+  «📎 Shablonlar» bo'limi).
 - **⚙️ Sozlamalar:** 🔗 CRM (CRM boti, akkaunt, 🔐 kirishni tekshirish — 📣 Push ham, 📎 Shablonlar ham shu orqali),
   📲 Akkauntlar (Telegram akkauntlarini ulash; CRM qaysi biri orqali — ⚙️ → 🔗 CRM → 📲 Akkaunt),
   🤝 Sheriklar (hammamiz 👑 xo'jayin: yangi sherik — kontakt, @username yoki ID, daraja so'ralmaydi; eski darajasi
@@ -521,14 +522,25 @@ Bosh menyudagi **📎 Shablonlar** — CRM'dagi oddiy shablonlar: chatda 📎 �
 
 1. **Papkalar** — «📁 Шаблоны» (asosiy, papkasiz) va CRM'dagi papkalar; **➕ Yangi papka** — nomini yozasiz (40
    belgigacha, «PUSH» — mumkin emas), bot uni CRM'da darhol ochadi (bor bo'lsa — ikkinchisi ochilmaydi).
-2. **📁 Papka** — ichidagi shablonlar ro'yxati (🎤 / ⭕ / 🎬 / 🖼 / 📄 / ✏️ belgisi va nomi; 30 tadan ko'p bo'lsa —
-   «… yana N ta»). Shu ekranda yangi shablon kutiladi:
+2. **📁 Papka** — ichidagi shablonlar tugma bo'lib (🎤 / ⭕ / 🎬 / 🖼 / 📄 / ✏️ / ⛓ belgisi va nomi; 20 tadan ko'p
+   bo'lsa — «◀ 1/3 ▶» sahifalar). Shu ekranda yangi shablon kutiladi:
    - 🎤 ovozli, ⭕ кружок, 🎬 video, 🖼 rasm, 📄 fayl (20 MB gacha) yoki ✏️ matn yuborasiz yoki pereslat qilasiz
      (media ostidagi yozuv ham shablonga qo'shiladi; matn bo'lsa — o'zi ko'rinadi);
    - bot «✅ Qabul qilindi» deydi va **nomini** so'raydi (80 belgigacha); «✖️ Bekor qilish» — papkaga qaytish;
    - nom yozilgach panelda «⏳ … CRM'ga qo'shilmoqda…», keyin **natija shu ekranning o'zida**: «✅ «nom» qo'shildi» va
-     yangilangan ro'yxat (alohida xabar kelmaydi). Bot darhol keyingisini kutadi. Qo'shilmasa — CRM'ning o'z sababi.
+     yangilangan ro'yxat, yangisi «🆕» bilan (alohida xabar kelmaydi). Bot darhol keyingisini kutadi. Qo'shilmasa —
+     CRM'ning o'z sababi.
    - CRM кружок'ni qabul qilmasa — oddiy video bo'lib qo'shiladi (ekranda aytiladi). Matn tarjima qilinmaydi.
+3. **Shablonni bossangiz** — uning kartasi: nomi, turi, izohi, yozuvi yoki matni (egasi, 2026-12-09: «🗑 O'chirish,
+   ✏️ nomi, 👁 Ko'rish»):
+   - **👁 Ko'rish** — bot shablonni shu chatga yuboradi (ovozli — ovozli, video — video, matn — matn, CRM'dan olib),
+     panel uning ostiga tushadi. Telegram turini olmasa — fayl bo'lib; 50 MB dan katta bo'lsa — sababi kartada.
+     ⛓ zanjirni CRM'ning o'zida ko'rasiz.
+   - **✏️ Nomini o'zgartirish** — yangi nomni yozasiz (80 belgigacha). CRM'ning o'z «Изменить»i: izoh, matn va
+     bosqich o'zgarmaydi. CRM'da boshqa joyda o'zgargan bo'lsa — sababi chiqadi, qayta yozsangiz o'tadi.
+   - **🗑 O'chirish** — avval so'raydi («🗑 Ha, o'chirilsin» / «✖️ Yo'q»), keyin CRM'ning o'z «Удалить»i. Natija
+     papka ekranida: «🗑 «nom» o'chirildi».
+   - Jamoaning (o'zimizniki bo'lmagan) shablonini faqat ko'rish mumkin — kartada «🔒».
 
 ## Buyruqlar
 

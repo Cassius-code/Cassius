@@ -20,7 +20,7 @@ import json
 import logging
 import uuid
 from html.parser import HTMLParser
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 
 from . import crm_probe as CP
 
@@ -30,6 +30,8 @@ PUSH_FOLDER = "PUSH"                       # Push shablonlari papkasi (oddiy sha
 KINDS = ("voice", "round", "video", "photo", "file", "text")
 TIMEOUT = 120                              # fayl yuklash uzoq bo'lishi mumkin
 LIST_MAX = 300                             # CRM chatlar ro'yxati bir so'rovda shuncha chatgacha beradi (sahifasi yo'q)
+BIN_MAX = 50 * 1024 * 1024                 # 👁 shablon fayli shundan katta bo'lsa olinmaydi (Telegram bot yubora olmaydi)
+BIG = "fayl 50 MB dan katta — Telegram bot yubora olmaydi"
 REFUSED = (409, 422)                       # CRM: «bu matn shu holicha ketmaydi» (chats.js) — til yo'li mos kelmadi
 
 
@@ -91,7 +93,9 @@ class _Rows(HTMLParser):
 
 
 class _Tpls(HTMLParser):
-    """Papkadagi shablonlar: <article class="tpl-item" data-t data-title data-kind> — ID, nom, tur."""
+    """Papkadagi shablonlar: <article class="tpl-item" data-t data-title data-kind data-version data-desc data-ru data-uz
+    data-stage data-edit> — ID, nom, tur va CRM'ning o'z «Изменить» oynasi yuboradigan maydonlar (nom o'zgartirilganda
+    qolganlari aynan shunday qaytariladi). data-edit — o'zimizniki (o'zgartirish, o'chirish mumkin)."""
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -100,7 +104,10 @@ class _Tpls(HTMLParser):
     def handle_starttag(self, tag, attrs):
         d = {k: (v or "") for k, v in attrs}
         if "tpl-item" in d.get("class", "").split() and d.get("data-t"):
-            self.items.append({"id": d["data-t"], "title": d.get("data-title", ""), "kind": d.get("data-kind", "")})
+            self.items.append({"id": d["data-t"], "title": d.get("data-title", ""), "kind": d.get("data-kind", ""),
+                               "version": d.get("data-version", ""), "desc": d.get("data-desc", ""),
+                               "ru": d.get("data-ru", ""), "uz": d.get("data-uz", ""), "stage": d.get("data-stage", ""),
+                               "edit": "data-edit" in d, "parts": d.get("data-parts", "")})
 
 
 class _Statuses(HTMLParser):
@@ -231,7 +238,7 @@ class CrmSession:
                 self.csrf = (await CP._rjson(r)).get("token") or self.csrf
 
     async def _once(self, method: str, path: str, js=None, data: bytes | None = None, ctype: str = "",
-                    text: bool = False, fresh: bool = True):
+                    text: bool = False, fresh: bool = True, binary: bool = False):
         hdr = {"X-Requested-With": "crm", "X-CSRF-Token": self.csrf, "Origin": self.origin,
                "Referer": self.origin + "/chats"}
         kw = {}
@@ -241,8 +248,19 @@ class CrmSession:
             hdr["Content-Type"] = ctype or "application/octet-stream"
             kw["data"] = data
         async with self.s.request(method, self.origin + path, headers=hdr, allow_redirects=False, **kw) as r:
-            st, loc = r.status, r.headers.get("Location", "")
+            st, loc, got = r.status, r.headers.get("Location", ""), r.headers.get("Content-Type", "")
+            if binary and st < 300 and (r.content_length or 0) > BIN_MAX:
+                raise CrmError(BIG, 413)
             raw = await r.read()
+        if binary and st < 300:                              # shablon fayli (👁 ko'rish) — (baytlar, turi)
+            return raw, got
+        if binary and st in (301, 302, 303, 307, 308) and loc and "/auth/" not in loc:
+            async with self.s.get(urljoin(self.origin + path, loc)) as r:   # fayl boshqa manzildan beriladi
+                if r.status >= 300:
+                    raise CrmError(f"CRM faylni bermadi ({r.status})", r.status)
+                if (r.content_length or 0) > BIN_MAX:
+                    raise CrmError(BIG, 413)
+                return await r.read(), r.headers.get("Content-Type", "")
         body = raw.decode("utf-8", "ignore")
         try:
             j = json.loads(body) if body[:1] in ("{", "[") else {}
@@ -250,7 +268,7 @@ class CrmSession:
             j = {}
         if st == 403 and isinstance(j, dict) and j.get("error") == "csrf" and fresh:
             await self._fresh_csrf()                         # sayt o'zi ham shunday (app.js freshToken)
-            return await self._once(method, path, js, data, ctype, text, fresh=False)
+            return await self._once(method, path, js, data, ctype, text, fresh=False, binary=binary)
         if st == 401 or (st in (301, 302, 303, 307) and "/auth/" in loc):
             raise _Expired()
         if st >= 400:
@@ -290,6 +308,22 @@ class CrmSession:
     async def templates(self, folder: str = PUSH_FOLDER) -> list[dict]:
         html = await self.call("GET", "/chats/tpl/feed?topic=" + quote(folder, safe=""), text=True)
         return parse_templates(html)
+
+    async def tpl_off(self, tid: str) -> None:
+        """🗑 Shablonni o'chirish — CRM'ning o'z «Удалить»i (o'chirilgan shablon CRM'da «Отменить» bilan qaytadi)."""
+        await self.call("POST", f"/chats/templates/{quote(tid, safe='')}/off", js={})
+
+    async def tpl_rename(self, t: dict, title: str) -> None:
+        """✏️ Nomini o'zgartirish — CRM'ning o'z «Изменить» oynasi kabi: izoh, matnlar va bosqich aynan qaytariladi."""
+        await self.call("POST", f"/chats/templates/{quote(t['id'], safe='')}", js={
+            "version": int(t.get("version") or 0) if str(t.get("version") or "0").isdigit() else t.get("version"),
+            "title": title[:80], "description": t.get("desc", ""), "text_ru": t.get("ru", ""), "text_uz": t.get("uz", ""),
+            "stage": t.get("stage") or None})
+
+    async def tpl_media(self, t: dict) -> tuple[bytes, str]:
+        """👁 Shablon fayli (video, ovoz, кружок, rasm, fayl) — (baytlar, Content-Type); CRM ham shu manzildan ko'rsatadi."""
+        return await self.call("GET", f"/chats/templates/{quote(t['id'], safe='')}/media?v="
+                                      + quote(str(t.get("version") or ""), safe=""), binary=True)
 
     async def upload(self, kind: str, data: bytes, mime: str) -> dict:
         j = await self.call("POST", "/chats/templates/files?kind=" + quote(kind), data=data, ctype=mime)
