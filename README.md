@@ -654,7 +654,9 @@ o'ylab, qayta-qayta yuborib qo'ymasin). Bir nechta qoida bo'lishi mumkin. ⏱ ek
 - Taniladi: oxirgi xabar bizniki (✓), oxirgi 30 daqiqada yozilgan va sizning matningiz (katta-kichik harf, emoji, tinish
   belgisi farqi yo'q; ro'yxatda «…» bilan kesilgan bo'lsa — boshi bo'yicha; matningiz uzunroq xabar ichida bo'lsa ham).
   Qisqa «Здравствуйте!» uzun «Здравствуйте! Сейчас …» matnini ishga tushirmaydi.
-- 1-qadam (shablon) — vaqti kelganda shartsiz. 2-qadam (matn) — faqat shablondan keyin hech kim yozmagan bo'lsa (lid
+- 1-qadam (shablon) — vaqti kelganda; lid javob yozgan bo'lsa ham ketadi (egasi: «hozirgidek qolsin»). Faqat
+  matningizdan keyin siz (yoki xodim) yana yozgan bo'lsangiz — ketmaydi: suhbatni o'zingiz davom ettiryapsiz (egasi,
+  2026-12-09). Shu matnni o'sha lidga yana yozsangiz — eski davra to'xtaydi, yangisi boshlanadi. 2-qadam (matn) — faqat shablondan keyin hech kim yozmagan bo'lsa (lid
   ham, xodim ham; lid yozib, xodim o'qigan bo'lsa ham — ketmaydi).
 - **FD'dagi lidga hech narsa ketmaydi** — matn FD'dagi chatda yozilsa ham, kutayotgan lid FD'ga o'tsa ham (to'xtaydi).
 - Botning o'zi yuborgani (📣 Push, dojim) — 1,5 daqiqa ichida ko'ringan xabar — sizning matningiz deb olinmaydi.

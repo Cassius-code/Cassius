@@ -194,6 +194,12 @@ class Dojim:
                 self._set(key, "stopped", "kechikdi (bot yoki CRM ishlamagan)")
                 continue
             row = by.get(p["chat"])
+            # egasi (2026-12-09): matningizdan keyin siz (yoki xodim) yana yozgan bo'lsangiz — suhbatni o'zingiz davom
+            # ettiryapsiz, bot shu lidga hech narsa yubormaydi. Lid yozgan bo'lsa — shablon baribir ketadi («hozirgidek»).
+            if state == "wait1" and row is not None and row.get("out") and row["unread"] == 0 and row["at"] > p["t0"] \
+                    and row["at"] > ours.get(p["chat"], -OWN_GAP) + OWN_GAP:
+                self._set(key, "stopped", "matningizdan keyin yana yozildi")
+                continue
             if state == "wait2":                          # shablondan (⛓ zanjirning oxirgi qismidan) keyin hech kim yozmagan bo'lsa
                 if row is None or row["unread"] > 0 or not row.get("out") \
                         or row["at"] > p["sent1"] + (rule["tpl_wait"] or 0) + OWN_GAP:

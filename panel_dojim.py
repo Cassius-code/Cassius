@@ -130,6 +130,8 @@ async def dojim_home(ctx, r: Req):
                "2) Через N минут бот отправляет выбранный шаблон."),
            r.L("3) Lid javob bermasa — M daqiqadan keyin yana matningiz ketadi.",
                "3) Не ответил — через M минут уходит ещё ваш текст."),
+           r.L("Matningizdan keyin o'zingiz yana yozsangiz — bot shu lidga hech narsa yubormaydi.",
+               "Если после вашего текста вы напишете ещё — бот этому лиду ничего не отправит."),
            r.L("<i>Bot faqat chatlar ro'yxatidagi oxirgi xabarni matningiz bilan solishtiradi — boshqa hech narsa "
                "o'qilmaydi va saqlanmaydi. FD'dagi lidga hech narsa ketmaydi.</i>",
                "<i>Бот только сравнивает последнее сообщение в списке чатов с вашим текстом — больше ничего не "
