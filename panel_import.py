@@ -319,26 +319,25 @@ def _start(ctx, r: Req, sc: dict, hand: bool) -> None:
             got[m["id"]] = await client.download_media(m["m"], file=bytes) or b""
         return got[m["id"]]
 
-    async def show_item(client, m: dict) -> None:
+    async def show_item(client, m: dict) -> list[int]:
         """✍️ shablon bo'ladigan narsaning o'zi — egasi ko'rib, eshitib nom beradi (egasi, 2026-12-09). Avval guruhdan
         nusxa; bot ko'chira olmasa (guruhda nusxa olish yopiq va h.k.) — akkaunt yuklab oladi, bot faylning o'zini
-        yuboradi. U ham bo'lmasa — hech bo'lmasa turi va yozuvi."""
+        yuboradi. U ham bo'lmasa — hech bo'lmasa turi va yozuvi. -> chatga ketgan xabarlar (nom berilgach o'chadi)."""
         try:
-            await ctx.bot.copy_message(chat, gid, m["id"])
-            return
+            return _ids(await ctx.bot.copy_message(chat, gid, m["id"]))
         except Exception as exc:
-            log.info("📥 guruhdan nusxa bo'lmadi: %s", exc)
+            log.info("📥 guruhdan nusxa bo'lmadi: %s", type(exc).__name__)
         try:
-            await send_raw(ctx.bot, chat, m, await grab(client, m))
-            return
+            return await send_raw(ctx.bot, chat, m, await grab(client, m))
         except Exception as exc:
             log.info("📥 faylni ko'rsatib bo'lmadi: %s", type(exc).__name__)
         cap = " ".join((m["text"] or "").split())[:300]
-        await ctx.bot.send_message(chat, _kind_l(lang, m["kind"]) + (f": {cap}" if cap else ""), parse_mode=None)
+        return _ids(await ctx.bot.send_message(chat, _kind_l(lang, m["kind"]) + (f": {cap}" if cap else ""),
+                                               parse_mode=None))
 
     async def ask_name(client, t: dict, m: dict, sug: str, k: int) -> tuple[str, str]:
         """✍️ xabarni ko'rsatadi va nom kutadi -> (ok|skip|x|name, nom)."""
-        await show_item(client, m)
+        shown = await show_item(client, m)
         fut = asyncio.get_running_loop().create_future()
         JOB["fut"] = fut
         ui.WAIT[uid] = {"act": "xiname", "data": {}, "back": f"xi:g:{gid}"}
@@ -361,6 +360,7 @@ def _start(ctx, r: Req, sc: dict, hand: bool) -> None:
             JOB["fut"] = None
             if (ui.WAIT.get(uid) or {}).get("act") == "xiname":
                 ui.WAIT.pop(uid, None)
+            await wipe(ctx.bot, chat, shown)              # egasi: «nom beryapman, keyin u chatda turibdi — toza tursin»
 
     async def job():
         tok = NO_PIN.set(False)
@@ -450,32 +450,44 @@ def _start(ctx, r: Req, sc: dict, hand: bool) -> None:
 DEF_NAME = {"voice": "voice.ogg", "round": "round.mp4", "video": "video.mp4", "photo": "photo.jpg", "file": "file"}
 
 
-async def send_raw(bot, chat: int, m: dict, data: bytes) -> None:
-    """Guruhdagi xabarning o'zi — akkaunt yuklab olgan fayl bilan (bot guruhdan nusxa ola olmaganda)."""
+def _ids(*msgs) -> list[int]:
+    return [i for i in (getattr(x, "message_id", None) for x in msgs) if isinstance(i, int)]
+
+
+async def wipe(bot, chat: int, ids: list[int]) -> None:
+    """Vaqtincha ko'rsatilgan xabarlar o'chadi — chat toza tursin."""
+    for mid in ids:
+        try:
+            await bot.delete_message(chat, mid)
+        except Exception:
+            pass
+
+
+async def send_raw(bot, chat: int, m: dict, data: bytes) -> list[int]:
+    """Guruhdagi xabarning o'zi — akkaunt yuklab olgan fayl bilan (bot guruhdan nusxa ola olmaganda). -> xabarlar."""
     from aiogram.types import BufferedInputFile
     cap = (m["text"] or "").strip()
     if m["kind"] == "text":
-        await bot.send_message(chat, cap[:4096], parse_mode=None)
-        return
+        return _ids(await bot.send_message(chat, cap[:4096], parse_mode=None))
     if not data:
         raise ValueError("fayl yo'q")
     f = BufferedInputFile(data, filename=m["fname"] or DEF_NAME.get(m["kind"], "file"))
     kw = {"caption": cap[:1024] or None, "parse_mode": None}
     kind, mime = m["kind"], (m["mime"] or "").lower()
     if kind == "voice" and (not mime or "ogg" in mime or "opus" in mime):
-        await bot.send_voice(chat, f, **kw)
-    elif kind == "voice":
-        await bot.send_audio(chat, f, **kw)
-    elif kind == "round":
-        await bot.send_video_note(chat, f)
+        return _ids(await bot.send_voice(chat, f, **kw))
+    if kind == "voice":
+        return _ids(await bot.send_audio(chat, f, **kw))
+    if kind == "round":
+        out = _ids(await bot.send_video_note(chat, f))
         if cap:                                          # кружок'da yozuv bo'lmaydi — undan keyin
-            await bot.send_message(chat, cap[:4096], parse_mode=None)
-    elif kind == "video":
-        await bot.send_video(chat, f, **kw)
-    elif kind == "photo":
-        await bot.send_photo(chat, f, **kw)
-    else:
-        await bot.send_document(chat, f, **kw)
+            out += _ids(await bot.send_message(chat, cap[:4096], parse_mode=None))
+        return out
+    if kind == "video":
+        return _ids(await bot.send_video(chat, f, **kw))
+    if kind == "photo":
+        return _ids(await bot.send_photo(chat, f, **kw))
+    return _ids(await bot.send_document(chat, f, **kw))
 
 
 def _kind_l(lang: str, k: str) -> str:

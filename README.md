@@ -610,6 +610,9 @@ shablonlarni CRM'ga ko'chirish kerak va har biriga nom berish kerak».
    CRM ketma-ket 3 marta rad etsa — to'xtaydi). 👥 Xodim CRM ulangan bo'lsa — u yerga ham. Qayta bosilsa — **faqat
    yangilari** ko'chadi (ko'chirilgani eslab qolinadi: bazada faqat «guruh:xabar ID → shablon ID», `tpl_import`).
    Kuzatish: guruhdagi xabar matni faqat xotirada (nom taklifi va shablon uchun), bazaga yozilmaydi.
+   **Chat toza** (egasi, 2026-12-09: «nom beryapman, keyin u chatda turibdi — toza tursin»): ✍️ da ko'rsatilgan xabar
+   nom berilgach (yoki ✅ / ⏭ / ⏹ dan keyin) chatdan o'chadi. CRM PIN so'rovi ham PIN yozilgach (yoki 3 daqiqa o'tib)
+   o'chadi; siz yozgan PIN darhol o'chadi.
 
 ## ⏱ Avto-dojim (bosh menyuda)
 

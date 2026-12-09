@@ -251,7 +251,7 @@ def pin_asker(ctx, chat: int, uid: int, lang: str, who: str):
             fut = asyncio.get_running_loop().create_future()
             PIN_WAIT[uid] = fut
             ui.WAIT[uid] = {"act": "xpin", "data": {}, "back": "u"}
-            await ctx.bot.send_message(chat, (f"⚠️ {note}\n" if note else "") + L(
+            msg = await ctx.bot.send_message(chat, (f"⚠️ {note}\n" if note else "") + L(
                 f"🔢 CRM ({who}) PIN so'radi. 6 xonali CRM PIN'ini shu chatga yozing — xabaringiz darhol o'chadi. "
                 "Bot PIN'ni eslab qoladi va keyin o'zi kiritadi. 3 daqiqa kutaman.",
                 f"🔢 CRM ({who}) просит PIN. Напишите сюда 6-значный PIN CRM — сообщение сразу удалится. Бот "
@@ -264,6 +264,10 @@ def pin_asker(ctx, chat: int, uid: int, lang: str, who: str):
                 PIN_WAIT.pop(uid, None)
                 if (ui.WAIT.get(uid) or {}).get("act") == "xpin":
                     ui.WAIT.pop(uid, None)
+                try:                                     # egasi: chat toza tursin — so'rov PIN'dan keyin o'chadi
+                    await ctx.bot.delete_message(chat, msg.message_id)
+                except Exception:
+                    pass
     return ask_pin
 
 
