@@ -11,14 +11,16 @@ from datetime import datetime
 from . import ui
 from .crm import NO_PIN
 from .crm_dojim import FOLDER, MIN_TRIG, hit, norm, parse_delay
-from .panel_crm import (CRM_FIX, KIND_ICON, PREVIEW_WAIT, TPL_PAGE, _acc_line, _crm_err, _ready, _tpl_kind,
-                        all_sections, sec_label)
+from .panel_crm import (CRM_FIX, KIND_ICON, NAMES_WAIT, PREVIEW_WAIT, TNAME, TPL_PAGE, Brief, _acc_line, _crm_err,
+                        _ready, _tpl_kind, all_sections, sec_label)
 from .ui import Req, card, h, kb, nav, on_input, screen, title
 
 log = logging.getLogger("panel_dojim")
 
 WIZ: dict[int, int] = {}                          # kim → yaratilayotgan qoida (qadamma-qadam)
-PICK: dict[int, dict] = {}                        # kim → shablon tanlash ro'yxati (tugmada — tartib raqami)
+PICK: dict[int, dict] = Brief(600)                # kim → shablon tanlash ro'yxati (tugmada — tartib raqami)
+T2: dict[str, str] = Brief(60)                    # 2-matn shabloni → matni (bazada yo'q: CRM'dan, bir daqiqaga)
+NAMES_TRY = [-1e9]
 Q1 = ((5, 10), (10, 20), (20, 40))
 Q2 = (30, 60, 120)
 
@@ -41,13 +43,55 @@ def _short(s: str, n: int = 32) -> str:
     return h(s[:n] + "…") if len(s) > n else h(s)
 
 
+async def _names(ctx, rules, force: bool = False) -> bool:
+    """Shablon nomi va 2-matn bazada saqlanmaydi (egasi, 2026-12-09: «sen va server nomini ko'rmasin») — CRM'dan
+    olinib, faqat xotirada turadi. -> 2-matnlar CRM'dan olindimi."""
+    need1 = any(x["tid"] and x["tid"] not in TNAME for x in rules)
+    need2 = any(x["tid2"] and x["tid2"] not in T2 for x in rules)
+    if not (need1 or need2) or ctx.crm is None or not ctx.db.get("crm_bot") or ctx.crm.client_of(ctx.crm_pusher.account()) is None:
+        return not need2
+    if not force and time.monotonic() - NAMES_TRY[0] < 60:    # CRM javob bermasa — ekran har safar kutmasin
+        return False
+    NAMES_TRY[0] = time.monotonic()
+    if need1:
+        try:
+            await asyncio.wait_for(all_sections(ctx), NAMES_WAIT)   # nomlar TNAME'ga tushadi
+        except Exception as exc:
+            log.info("Avto-dojim: shablon nomlari olinmadi (%s)", type(exc).__name__)
+    if not need2:
+        return True
+    tok = NO_PIN.set(True)
+    try:
+        for t in await asyncio.wait_for(ctx.crm.session(ctx.crm_pusher.account()).templates(FOLDER), NAMES_WAIT):
+            T2[t["id"]] = t["ru"] or t["uz"]
+        return True
+    except Exception as exc:
+        log.info("Avto-dojim: 2-matnlar olinmadi (%s)", type(exc).__name__)
+        return False
+    finally:
+        NO_PIN.reset(tok)
+
+
+def _tname(r: Req, x, n: int = 24) -> str:
+    name = TNAME.get(x["tid"])
+    return f"{KIND_ICON.get(x['tpl_kind'], '📄')} " + (f"«{_short(name, n)}»" if name else r.L("shablon", "шаблон"))
+
+
+def _wait(r: Req, sec: int) -> str:
+    return f"{sec // 60} {r.L('daq', 'мин')}" if sec >= 60 else f"{sec} {r.L('son', 'сек')}"
+
+
+def _t2(r: Req, x, n: int = 24) -> str:
+    t = T2.get(x["tid2"])
+    return f"«{_short(t, n)}»" if t else r.L("matn", "текст")
+
+
 def summary(r: Req, x) -> str:
     """«matn» → ⏱ 10–20 daq → 🎬 «shablon» → javob bo'lmasa ⏱ 60 daq → ✏️ «matn»"""
     out = f"«{_short(x['trig'])}» → ⏱ {_mins(r, x['d1_lo'], x['d1_hi'])} → "
-    out += (f"{KIND_ICON.get(x['tpl_kind'], '📄')} «{_short(x['tpl_title'], 24)}»" if x["tid"] else
-            r.L("⚠️ shablon tanlanmagan", "⚠️ шаблон не выбран"))
+    out += _tname(r, x) if x["tid"] else r.L("⚠️ shablon tanlanmagan", "⚠️ шаблон не выбран")
     if x["tid2"]:
-        out += r.L(" → javob bo'lmasa ", " → нет ответа ") + f"⏱ {_mins(r, x['d2'])} → ✏️ «{_short(x['text2'], 24)}»"
+        out += r.L(" → javob bo'lmasa ", " → нет ответа ") + f"⏱ {_mins(r, x['d2'])} → ✏️ {_t2(r, x)}"
     return out
 
 
@@ -78,6 +122,7 @@ async def dojim_home(ctx, r: Req):
     WIZ.pop(r.uid, None)
     dj, acc = ctx.dojim, ctx.crm_pusher.account()
     rules = dj.rules()
+    await _names(ctx, rules)
     head = title("⏱", r.L("AVTO-DOJIM", "АВТО-ДОЖИМ"), r.L("matningizdan keyin bot o'zi davom ettiradi",
                                                          "после вашего текста бот продолжит сам"))
     how = [r.L("1) Siz CRM'da lidga o'z matningizni yozasiz.", "1) Вы пишете лиду в CRM свой текст."),
@@ -157,13 +202,16 @@ async def _card(ctx, r: Req, rid: int, act: str = "", note: str = ""):
         r.args = []
         return await dojim_home(ctx, r)
     acc = ctx.crm_pusher.account()
+    await _names(ctx, [x])
     lines = [f"💬 {r.L('Matningiz', 'Ваш текст')}: <i>{h(x['trig'][:300])}</i>",
              f"⏱ {r.L('Keyin', 'Через')}: <b>{_mins(r, x['d1_lo'], x['d1_hi'])}</b>"
              + (r.L(" (tasodifiy)", " (случайно)") if x["d1_hi"] != x["d1_lo"] else ""),
-             f"📎 {r.L('Shablon', 'Шаблон')}: " + (f"{KIND_ICON.get(x['tpl_kind'], '📄')} <b>{h(x['tpl_title'])}</b>"
-                                                if x["tid"] else r.L("⚠️ tanlanmagan", "⚠️ не выбран")),
+             f"📎 {r.L('Shablon', 'Шаблон')}: " + (f"<b>{_tname(r, x, 200)}</b>"
+                                                if x["tid"] else r.L("⚠️ tanlanmagan", "⚠️ не выбран"))
+             + (r.L(f" · oxirgi qismi ~{_wait(r, x['tpl_wait'])} keyin", f" · последняя часть через ~"
+                    f"{_wait(r, x['tpl_wait'])}") if x["tid"] and x["tpl_wait"] else ""),
              (f"✏️ {r.L('Javob bo‘lmasa', 'Нет ответа')} — <b>{_mins(r, x['d2'])}</b> "
-              + r.L("dan keyin", "спустя") + f": <i>{h(x['text2'][:300])}</i>") if x["tid2"] else
+              + r.L("dan keyin", "спустя") + f": <i>{_t2(r, x, 300)}</i>") if x["tid2"] else
              r.L("✏️ 2-qadam yo'q (javob bo'lmasa — hech narsa)", "✏️ 2-го шага нет (без ответа — ничего)"),
              f"{r.L('Holat', 'Состояние')}: " + ("⏸ " + r.L("to'xtatilgan", "на паузе") if x["off"] else
                                                 "✅ " + r.L("ishlayapti", "работает") if dj.ready(x, acc) else
@@ -192,6 +240,7 @@ async def _drop_t2(ctx, x) -> None:
     """Eski 2-qadam matni CRM'dan o'chiriladi (bo'lmasa — mayli)."""
     if not x["tid2"]:
         return
+    T2.pop(x["tid2"], None)
     tok = NO_PIN.set(True)
     try:
         await asyncio.wait_for(ctx.crm.session(ctx.crm_pusher.account()).tpl_off(x["tid2"]), PREVIEW_WAIT)
@@ -254,8 +303,12 @@ async def trig_in(ctx, r: Req, rid: str = "0"):
         return r.L(f"⚠️ Matn {MIN_TRIG}–1000 belgi bo'lsin", f"⚠️ Текст — от {MIN_TRIG} до 1000 символов")
     n = int(rid) if str(rid).isdigit() else 0
     old = ctx.dojim.rule(n) if n else None
-    if old is not None and old["text2"] and hit(text, old["text2"]):
-        return LOOP_ERR(r)
+    if old is not None and old["tid2"]:
+        if old["tid2"] not in T2 and not await _names(ctx, [old], force=True):
+            return r.L("⚠️ CRM'dan 2-matnni olib bo'lmadi (tekshirish uchun kerak) — birozdan keyin qayta yozing",
+                       "⚠️ Не удалось получить 2-й текст из CRM (нужен для проверки) — напишите ещё раз чуть позже")
+        if hit(text, T2.get(old["tid2"], "")):
+            return LOOP_ERR(r)
     ui.WAIT.pop(r.uid, None)
     if old is not None:
         ctx.db.run("UPDATE dojim_rules SET trig=? WHERE id=?", (text, n))
@@ -305,7 +358,8 @@ async def text2_in(ctx, r: Req, rid: str = "0"):
     finally:
         NO_PIN.reset(tok)
     await _drop_t2(ctx, x)
-    ctx.db.run("UPDATE dojim_rules SET text2=?, tid2=? WHERE id=?", (text, tid, n))
+    ctx.db.run("UPDATE dojim_rules SET text2='', tid2=? WHERE id=?", (tid, n))
+    T2[tid] = text
     ui.WAIT.pop(r.uid, None)
     if WIZ.get(r.uid) == n:
         return _ask_d2(r, n)
@@ -335,8 +389,6 @@ async def _pick_folders(ctx, r: Req, rid: int):
     except Exception as exc:
         return ui.join(title("📎", r.L("SHABLON", "ШАБЛОН")), "", card([_crm_err(r, exc), r.L(*CRM_FIX)])), \
             kb([(r.L("🔄 Qayta urinish", "🔄 Ещё раз"), f"xd:r:{rid}:p")], nav(r, f"xd:r:{rid}"))
-    chains = sum(1 for _k, _n, items in secs for t in items if t["kind"] == "chain")
-    secs = [(k, n, [t for t in items if t["kind"] != "chain"]) for k, n, items in secs]
     secs = [x for x in secs if x[2]]
     PICK[r.uid] = {"rid": rid, "secs": secs}
     ui.view(r, f"xd:r:{rid}:p")
@@ -348,9 +400,9 @@ async def _pick_folders(ctx, r: Req, rid: int):
                  "Какой шаблон отправить после вашего текста? Выберите раздел — здесь все шаблоны CRM: "
                  "👤 ваши, 👥 команды, 🌐 общие, 📁 папки.") if secs else
              r.L("CRM'da shablon topilmadi — 📎 Shablonlar'da qo'shing.", "В CRM нет шаблонов — добавьте в 📎 Шаблоны.")]
-    if chains:
-        lines.append(r.L(f"<i>⛓ Zanjirlar ({chains}) bu yerda yo'q — bot ular qachon tugashini bilmaydi.</i>",
-                         f"<i>⛓ Цепочек ({chains}) здесь нет — бот не знает, когда они закончатся.</i>"))
+    if any(t["kind"] == "chain" for _k, _n, items in secs for t in items):
+        lines.append(r.L("<i>⛓ Zanjir tanlansa — 2-matn uchun vaqt zanjirning oxirgi qismidan keyin hisoblanadi.</i>",
+                         "<i>⛓ Если выбрать цепочку — время 2-го текста считается после её последней части.</i>"))
     return ui.join(title("📎", r.L("QAYSI SHABLON", "КАКОЙ ШАБЛОН"), r.L("3-qadam · bo'limni tanlang",
                                                                       "шаг 3 · выберите раздел")), "", card(lines)), \
         kb(*rows)
@@ -382,11 +434,13 @@ async def _picked(ctx, r: Req, rid: int, j: int):
         return await _pick_folders(ctx, r, rid)
     t = p["items"][j]
     x = ctx.dojim.rule(rid)
-    if x is not None and hit(x["trig"], t["ru"] or t["uz"] or ""):
+    if x is not None and any(hit(x["trig"], s) for s in [t["ru"], t["uz"], *t.get("ptexts", [])] if s):
         return LOOP_ERR(r)
-    texts = t["kind"] != "voice" and bool((t["ru"] or t["uz"]).strip())
-    ctx.db.run("UPDATE dojim_rules SET tid=?, tpl_title=?, tpl_kind=?, tpl_texts=?, acc_id=? WHERE id=?",
-               (t["id"], t["title"], t["kind"], 1 if texts else 0, ctx.crm_pusher.account(), rid))
+    texts = (t["kind"] != "voice" and bool((t["ru"] or t["uz"]).strip())) or bool(t.get("ptexts"))
+    ctx.db.run("UPDATE dojim_rules SET tid=?, tpl_title='', tpl_kind=?, tpl_texts=?, tpl_wait=?, acc_id=? WHERE id=?",
+               (t["id"], t["kind"], 1 if texts else 0, int(t.get("wait") or 0) if t["kind"] == "chain" else 0,
+                ctx.crm_pusher.account(), rid))
+    TNAME[t["id"]] = t["title"]
     PICK.pop(r.uid, None)
     ui.view(r, f"xd:r:{rid}")
     if WIZ.get(r.uid) == rid:

@@ -42,6 +42,44 @@ DRIPS = (("", "Hammasi birdan", "Всё сразу"), ("5/5", "5 daqiqada 5 ta",
 PERIODS = (("7", "7 kun", "7 дней"), ("14", "14 kun", "14 дней"), ("30", "30 kun", "30 дней"),
            ("60", "60 kun", "60 дней"), ("all", "Hammasi", "Все"))
 DATE_RE = r"\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.\d{2,4}"
+
+
+class Brief(dict):
+    """Faqat xotirada va qisqa: yozilganidan ttl soniya o'tib unutiladi (egasi, 2026-12-09: shablon nomini «qisqa
+    soniyaga ko'rsin va esidan chiqarsin», bazada qolmasin, CRM'da yo'qolmasin)."""
+
+    def __init__(self, ttl: int):
+        super().__init__()
+        self.ttl, self._ts = ttl, {}
+
+    def _gc(self) -> None:
+        old = time.monotonic() - self.ttl
+        for k in [k for k, t in self._ts.items() if t <= old]:
+            self._ts.pop(k, None)
+            super().pop(k, None)
+
+    def __setitem__(self, k, v) -> None:
+        self._gc()
+        super().__setitem__(k, v)
+        self._ts[k] = time.monotonic()
+
+    def __getitem__(self, k):
+        self._gc()
+        return super().__getitem__(k)
+
+    def __contains__(self, k) -> bool:
+        self._gc()
+        return super().__contains__(k)
+
+    def get(self, k, d=None):
+        self._gc()
+        return super().get(k, d)
+
+    def pop(self, k, *d):
+        self._ts.pop(k, None)
+        return super().pop(k, *d)
+
+
 PENDING: dict[int, dict] = {}                    # egasi → yuborgan media/matn (nom kutilmoqda); faqat xotirada
 STAT: dict[int, list] = {}                       # kim → ekrandagi CRM statuslari (tugmada — tartib raqami)
 TFOLD: dict[int, list] = {}                      # kim → ekrandagi papkalar (tugmada — tartib raqami)
@@ -65,9 +103,14 @@ def _accounts(ctx, r: Req) -> list[tuple[int, str, bool]]:
     ub = ctx.userbot
     out = [(MAIN, "📲 " + (getattr(ub, "me_label", "") or r.L("Akkaunt", "Аккаунт")),
             ub is not None and getattr(ub, "state", "") == "online")]
-    for a in ctx.db.all("SELECT * FROM accounts WHERE paused=0 ORDER BY id"):
+    rows = ctx.db.all("SELECT * FROM accounts WHERE paused=0 ORDER BY id")
+    # egasi (2026-12-09): CRM ekranlarida akkaunt — botning o'zi qo'ygan «Push N» va @username siz, faqat nomi
+    # (qolmasa yoki ikkitasi bir xil bo'lsa — ajratish uchun to'liq)
+    same = [re.sub(r"^push\s*\d+\b", "", a["name"] or "", flags=re.I).strip(" ·-—") for a in rows]
+    for a, short in zip(rows, same):
         acc = ctx.pool.sender(a["id"]) if ctx.pool is not None else None
-        out.append((a["id"], f"📲 {a['name']} {a['label']}".strip(), acc is not None and getattr(acc, "state", "") == "online"))
+        name = short if short and same.count(short) == 1 else f"{a['name']} {a['label']}".strip()
+        out.append((a["id"], f"📲 {name}", acc is not None and getattr(acc, "state", "") == "online"))
     return out
 
 
@@ -90,8 +133,40 @@ def crm_line(ctx, r: Req) -> str:
     return _acc_line(ctx, r) + " · " + (f"@{h(bot)}" if bot else r.L("⚠️ CRM boti ko'rsatilmagan", "⚠️ бот CRM не указан"))
 
 
-def _push_label(r: Req, p) -> str:
-    return f"№{p['id']} · {_kind(r, p['kind'])}" + (f" · «{h(p['title'])}»" if p["title"] else "")
+NAMES_TRY = [-1e9]
+NAMES_WAIT = 15                                  # nomlar CRM'dan shuncha soniyada kelmasa — ekran nomsiz chiqadi
+
+
+def push_name(ctx, p) -> str:
+    """📣 Push nomi — CRM'dagi Push shablonining nomi (bazada yo'q; xotirada bir daqiqa)."""
+    cp = ctx.crm_pusher
+    return TNAME.get(cp.tpl(p["id"], cp.account()) or "", "")
+
+
+async def push_names(ctx, force: bool = False) -> None:
+    """📣 Push nomlari CRM'ning «PUSH» papkasidan — xotiraga bir daqiqaga (bazaga yozilmaydi). CRM javob bermasa —
+    nomsiz (№ va turi) ko'rsatiladi. Daqiqada bir martadan ko'p so'ralmaydi (force — 📚 ro'yxatda)."""
+    cp = ctx.crm_pusher
+    acc = cp.account()
+    if ctx.crm is None or not ctx.db.get("crm_bot") or ctx.crm.client_of(acc) is None:
+        return
+    if not force and all((cp.tpl(p["id"], acc) or "") in TNAME for p in cp.pushes() if cp.tpl(p["id"], acc)):
+        return
+    if time.monotonic() - NAMES_TRY[0] < (5 if force else 60):   # CRM javob bermasa — ekran har safar kutmasin
+        return
+    NAMES_TRY[0] = time.monotonic()
+    tok = NO_PIN.set(True)
+    try:
+        remember(await asyncio.wait_for(ctx.crm.session(acc).templates(PUSH_FOLDER), NAMES_WAIT))
+    except Exception as exc:
+        log.info("📣 Push nomlari olinmadi (%s)", type(exc).__name__)
+    finally:
+        NO_PIN.reset(tok)
+
+
+def _push_label(ctx, r: Req, p) -> str:
+    name = push_name(ctx, p)
+    return f"№{p['id']} · {_kind(r, p['kind'])}" + (f" · «{h(name)}»" if name else "")
 
 
 def menu_lines(ctx, r: Req) -> list[str]:
@@ -102,7 +177,7 @@ def menu_lines(ctx, r: Req) -> list[str]:
         out = [f"📣 {r.L('Push', 'Пуш')} — " + (f"⛓ <b>{_chain_text(ctx, r)}</b>" if cp.chain(cp.account()) else
                                                r.L("yo'q (📣 Push → ➕ Yangi Push)", "нет (📣 Пуш → ➕ Новый Пуш)"))]
     else:
-        out = [f"📣 {r.L('Push', 'Пуш')} — " + (f"<b>{_push_label(r, cur)}</b>" if cur is not None else
+        out = [f"📣 {r.L('Push', 'Пуш')} — " + (f"<b>{_push_label(ctx, r, cur)}</b>" if cur is not None else
                                                r.L("yo'q (📣 Push → ➕ Yangi Push)", "нет (📣 Пуш → ➕ Новый Пуш)"))]
     if cp.running:
         out.append(f"⏳ {r.L('Yuborilmoqda', 'Идёт рассылка')} — <b>{h(cp.progress_text or '…')}</b>")
@@ -212,6 +287,7 @@ async def pin_in(ctx, r: Req):
 async def home(ctx, r: Req):
     cp, db = ctx.crm_pusher, ctx.db
     ui.view(r, "u")
+    await push_names(ctx)                                  # nomlar xotirada yo'q bo'lsa (qayta ishga tushgan) — CRM'dan
     cur = cp.current()
     acc = cp.account()
     chain = cp.chain(acc) if cp.chain_on() else None
@@ -227,7 +303,7 @@ async def home(ctx, r: Req):
         now_push = [r.L("<i>Push yo'q — «➕ Yangi Push» bosing va video, ovoz yoki matn yuboring.</i>",
                         "<i>Пуша нет — нажмите «➕ Новый Пуш» и пришлите видео, голосовое или текст.</i>")]
     else:
-        now_push = [f"📚 <b>{_push_label(r, cur)}</b>",
+        now_push = [f"📚 <b>{_push_label(ctx, r, cur)}</b>",
                     r.L(f"Oldi: <b>{cp.got_count(cur['id'])}</b> ta lid — ularga bu Push boshqa ketmaydi",
                         f"Получили: <b>{cp.got_count(cur['id'])}</b> — им этот Пуш больше не уйдёт")]
         if not cp.tpl(cur["id"], acc):
@@ -328,7 +404,7 @@ async def start(ctx, r: Req):
         r.args = []
         return await home(ctx, r)
     name = r.L(*SLOT_NAME[slot])
-    head = [f"<b>{name}</b> · " + (f"⛓ {_chain_text(ctx, r)}" if chain is not None else f"📚 {_push_label(r, cur)}"),
+    head = [f"<b>{name}</b> · " + (f"⛓ {_chain_text(ctx, r)}" if chain is not None else f"📚 {_push_label(ctx, r, cur)}"),
             f"<i>{_rule(ctx, r, slot)}</i>"]
     tok = NO_PIN.set(True)                                 # ekran PIN kutib qolmasin — kerak bo'lsa ⚙️ → 🔐 da
     try:
@@ -1033,6 +1109,7 @@ async def new_title(ctx, r: Req):
         if kind != p["kind"]:
             ctx.db.run("UPDATE crm_pushes SET kind=? WHERE id=?", (kind, pid))
         cp.set_tpl(pid, acc, tid)
+        TNAME[tid] = name
         cp.set_current(pid)
         if cp.chain_on():
             await ctx.bot.send_message(chat, L(f"✅ №{pid} «{name}» CRM'ga qo'shildi («{PUSH_FOLDER}» papkasi) — ⛓ "
@@ -1055,6 +1132,7 @@ async def library(ctx, r: Req):
     cp = ctx.crm_pusher
     a = r.args
     acc = cp.account()
+    await push_names(ctx, force=not (a and a[0].isdigit()))
     if a and a[0].isdigit():
         p = ui.must(cp.get(int(a[0])))
         if len(a) >= 2 and a[1] == "c":
@@ -1067,7 +1145,7 @@ async def library(ctx, r: Req):
             return await library(ctx, r)
         cur = cp.current()
         has = cp.tpl(p["id"], acc)
-        lines = [f"<b>{_push_label(r, p)}</b>",
+        lines = [f"<b>{_push_label(ctx, r, p)}</b>",
                  r.L(f"Qo'shilgan: {datetime.fromtimestamp(p['created_ts'], ctx.tz):%d.%m.%Y %H:%M}",
                      f"Добавлен: {datetime.fromtimestamp(p['created_ts'], ctx.tz):%d.%m.%Y %H:%M}"),
                  r.L(f"Olgan: <b>{cp.got_count(p['id'])}</b> ta lid", f"Получили: <b>{cp.got_count(p['id'])}</b>"),
@@ -1102,7 +1180,8 @@ async def library(ctx, r: Req):
         if chain is not None:
             return f"⛓{chain.index(p['id']) + 1} " if p["id"] in chain else "⚠️ "
         return "✅ " if cur is not None and cur["id"] == p["id"] else ""
-    rows = [[(mark(p) + f"№{p['id']} · {_kind(r, p['kind'])} · {p['title'][:20]} · 👥 {cp.got_count(p['id'])}",
+    rows = [[(mark(p) + f"№{p['id']} · {_kind(r, p['kind'])}" + (f" · {push_name(ctx, p)[:20]}" if push_name(ctx, p) else "")
+              + f" · 👥 {cp.got_count(p['id'])}",
               f"xl:{p['id']}")] for p in items]
     rows.append([(r.L("➕ Yangi Push", "➕ Новый Пуш"), "xn")])
     rows.append(nav(r, "u"))
@@ -1128,8 +1207,20 @@ KIND_ICON = {"voice": "🎤", "audio": "🎤", "round": "⭕", "video_note": "�
              "image": "🖼", "file": "📄", "doc": "📄", "document": "📄", "text": "✏️", "chain": "⛓"}
 TPL_PAGE = 20                                    # papka ekranida shuncha shablon tugmasi (qolgani — ◀ ▶ sahifalar)
 ROOT = "Шаблоны"                                 # CRM'dagi asosiy (papkasiz) bo'lim
-TLIST: dict[int, dict] = {}                      # kim → ochiq papka {i, folder, label, items} (tugmada — tartib raqami)
-CSEC: dict[int, list] = {}                       # kim → 📎'dagi jamoa va umumiy bo'limlar (katalogdan) [(kalit, nom, shablonlar)]
+TLIST: dict[int, dict] = Brief(600)              # kim → ochiq papka {i, folder, label, items} (tugmada — tartib raqami)
+CSEC: dict[int, list] = Brief(600)               # kim → 📎'dagi jamoa va umumiy bo'limlar (katalogdan) [(kalit, nom, shablonlar)]
+
+
+# Shablon ID → nomi: bazaga yozilmaydi (egasi, 2026-12-09: «sen va server nomini ko'rmasin») — CRM'dan olinadi va
+# bir daqiqadan keyin unutiladi.
+TNAME: dict[str, str] = Brief(60)
+
+
+def remember(items: list[dict]) -> list[dict]:
+    for t in items:
+        if t.get("id"):
+            TNAME[t["id"]] = t.get("title") or ""
+    return items
 
 
 def sec_label(r: Req, key: str, name: str) -> str:
@@ -1163,6 +1254,7 @@ async def all_sections(ctx, shared: bool = False) -> list[tuple[str, str, list[d
                     folders.append(key)
     finally:
         NO_PIN.reset(tok)
+    remember(items)
     if shared:
         items = [t for t in items if t["scope"] != "own"]
     return catalog_sections(items, folders, skip=(PUSH_FOLDER, "DOJIM"))
@@ -1312,7 +1404,7 @@ async def _reload(ctx, r: Req, cur: dict) -> list[dict]:
 async def _tpl_items(ctx, folder: str) -> list[dict]:
     tok = NO_PIN.set(True)                               # ekran PIN kutib qolmasin
     try:
-        return await asyncio.wait_for(ctx.crm.session(ctx.crm_pusher.account()).templates(folder), PREVIEW_WAIT)
+        return remember(await asyncio.wait_for(ctx.crm.session(ctx.crm_pusher.account()).templates(folder), PREVIEW_WAIT))
     finally:
         NO_PIN.reset(tok)
 

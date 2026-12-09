@@ -258,7 +258,13 @@ def _cat_item(it: dict) -> dict:
     if not isinstance(parts, list):
         parts = [x for x in str(parts).replace(";", ",").split(",") if x.strip()]
     ptexts = [str(p.get("ru") or p.get("uz") or "") for p in parts if isinstance(p, dict) and p.get("kind") != "voice"]
-    return {"id": str(it.get("id") or ""), "title": str(it.get("title") or ""), "kind": kind,
+    wait = 0                                              # zanjir: qismlar orasidagi pauzalar (ms) — oxirgisi shuncha keyin
+    for p in parts[1:]:
+        try:
+            wait += max(0, int(float(p.get("pause") or 0))) if isinstance(p, dict) else 0
+        except (TypeError, ValueError):
+            pass
+    return {"wait": wait // 1000, "id": str(it.get("id") or ""), "title": str(it.get("title") or ""), "kind": kind,
             "version": str(it.get("version") if it.get("version") is not None else ""), "desc": str(it.get("desc") or ""),
             "ru": str(it.get("ru") or ""), "uz": str(it.get("uz") or ""), "stage": str(it.get("stage") or ""),
             "edit": bool(it.get("edit")), "url": str(it.get("url") or ""),

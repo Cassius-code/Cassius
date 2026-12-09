@@ -452,7 +452,8 @@ CREATE TABLE IF NOT EXISTS dojim_rules (
     d1_hi INTEGER NOT NULL DEFAULT 20, tid TEXT NOT NULL DEFAULT '', tpl_title TEXT NOT NULL DEFAULT '',
     tpl_kind TEXT NOT NULL DEFAULT '', tpl_texts INTEGER NOT NULL DEFAULT 0, d2 INTEGER NOT NULL DEFAULT 60,
     text2 TEXT NOT NULL DEFAULT '', tid2 TEXT NOT NULL DEFAULT '', acc_id INTEGER NOT NULL DEFAULT 0,
-    off INTEGER NOT NULL DEFAULT 0, created_ts INTEGER NOT NULL DEFAULT 0
+    off INTEGER NOT NULL DEFAULT 0, created_ts INTEGER NOT NULL DEFAULT 0,
+    tpl_wait INTEGER NOT NULL DEFAULT 0             -- ⛓ zanjir: birinchi qismidan oxirgisigacha (soniya)
 );
 -- ⏱ har lid: qaysi qoida, qachon (xabar matni yozilmaydi — faqat chat ID va vaqtlar)
 CREATE TABLE IF NOT EXISTS dojim_chats (
@@ -492,7 +493,21 @@ class Database:
         else:
             raise RuntimeError("baza sxemasini yangilab bo'lmadi")
         self._add_missing_columns()
+        self._forget_names()
         self._cache: dict[str, str] = {}
+
+    def _forget_names(self) -> None:
+        """Shablon va Push nomlari bazada saqlanmaydi (egasi, 2026-12-09: «server nomini ko'rmasin», ular CRM'da) —
+        oldingi versiya yozganlari bir marta o'chiriladi, fayldan ham (secure_delete + VACUUM: qoldig'i qolmaydi)."""
+        self.conn.execute("PRAGMA secure_delete=ON")
+        n = 0
+        for sql in ("UPDATE crm_pushes SET title='' WHERE title!=''",
+                    "UPDATE dojim_rules SET tpl_title='', text2='' WHERE tpl_title!='' OR text2!=''",
+                    "UPDATE tpl_import SET folder='' WHERE folder!=''"):
+            n += self.conn.execute(sql).rowcount
+        if n:
+            self.conn.execute("VACUUM")
+            self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
     def _add_missing_columns(self) -> None:
         """Oldingi versiya bazasi: yangi ustunlar qo'shiladi (ma'lumot o'chmaydi)."""

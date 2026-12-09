@@ -409,8 +409,8 @@ def _start(ctx, r: Req, sc: dict, hand: bool) -> None:
                         break
                     continue
                 errors = 0
-                ctx.db.run("INSERT OR REPLACE INTO tpl_import(src, tid, folder, ts) VALUES(?,?,?,?)",
-                           (f"{gid}:{m['id']}", tid, folders[t["id"]], int(time.time())))
+                ctx.db.run("INSERT OR REPLACE INTO tpl_import(src, tid, folder, ts) VALUES(?,?,'',?)",
+                           (f"{gid}:{m['id']}", tid, int(time.time())))   # papka nomi bazaga yozilmaydi
                 st["ok"] += 1
                 mr = await mirror_add(ctx, NS_R(lang), folders[t["id"]], name, p, tid)
                 if mr is not None:

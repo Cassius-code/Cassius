@@ -156,7 +156,10 @@ class Dojim:
         busy = {r["chat"] for r in self.db.all("SELECT chat FROM dojim_chats WHERE acc_id=? AND state IN "
                                                 "('wait1','wait2')", (acc,))}
         ours: dict[str, int] = {}                         # botning o'zi yuborgani (dojim yoki Push) — matn emas
-        for r in self.db.all("SELECT chat, MAX(sent1, sent2) t FROM dojim_chats WHERE acc_id=? AND t0>=? UNION ALL "
+        # ⛓ zanjir: oxirgi qismi birinchisidan tpl_wait soniya keyin ketadi — u ham bizniki
+        for r in self.db.all("SELECT d.chat, MAX(d.sent1 + CASE WHEN d.sent1 > 0 THEN COALESCE(q.tpl_wait, 0) ELSE 0 END, "
+                             "d.sent2) t FROM dojim_chats d LEFT JOIN dojim_rules q ON q.id = d.rule_id "
+                             "WHERE d.acc_id=? AND d.t0>=? UNION ALL "
                              "SELECT chat, ts FROM crm_push_got WHERE acc_id=? AND ts>=?",
                              (acc, now - 86400, acc, now - 86400)):
             ours[r["chat"]] = max(ours.get(r["chat"], 0), r["t"] or 0)
@@ -191,8 +194,9 @@ class Dojim:
                 self._set(key, "stopped", "kechikdi (bot yoki CRM ishlamagan)")
                 continue
             row = by.get(p["chat"])
-            if state == "wait2":                          # shablondan keyin hech kim yozmagan bo'lsagina
-                if row is None or row["unread"] > 0 or not row.get("out") or row["at"] > p["sent1"] + OWN_GAP:
+            if state == "wait2":                          # shablondan (⛓ zanjirning oxirgi qismidan) keyin hech kim yozmagan bo'lsa
+                if row is None or row["unread"] > 0 or not row.get("out") \
+                        or row["at"] > p["sent1"] + (rule["tpl_wait"] or 0) + OWN_GAP:
                     self._set(key, "answered", "javob yozildi" if row is not None else "ro'yxatda ko'rinmadi")
                     out["answered"] += 1
                     continue
@@ -208,7 +212,7 @@ class Dojim:
             if state == "wait1":
                 nxt = "wait2" if rule["tid2"] else "done"
                 self.db.run("UPDATE dojim_chats SET sent1=?, due2=?, state=? WHERE acc_id=? AND chat=? AND t0=?",
-                            (sent, sent + rule["d2"] * 60, nxt, *key))
+                            (sent, sent + (rule["tpl_wait"] or 0) + rule["d2"] * 60, nxt, *key))   # ⛓ — zanjir tugagach
                 out["sent1"] += 1
             else:
                 self.db.run("UPDATE dojim_chats SET sent2=?, state='done' WHERE acc_id=? AND chat=? AND t0=?",

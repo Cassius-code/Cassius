@@ -69,8 +69,9 @@ class CrmPusher:
         self.db.set("crm_push_cur", pid)
 
     def create(self, title: str, kind: str, has_text: bool) -> int:
-        cur = self.db.run("INSERT INTO crm_pushes(title, kind, has_text, created_ts) VALUES(?,?,?,?)",
-                          (title[:80], kind, 1 if has_text else 0, int(self.clock())))
+        """title bazaga yozilmaydi (egasi, 2026-12-09: «server nomini ko'rmasin») — nomi CRM'da, Push shablonining nomi."""
+        cur = self.db.run("INSERT INTO crm_pushes(title, kind, has_text, created_ts) VALUES('',?,?,?)",
+                          (kind, 1 if has_text else 0, int(self.clock())))
         return int(cur.lastrowid)
 
     def archive(self, pid: int) -> None:

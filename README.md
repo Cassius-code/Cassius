@@ -623,8 +623,11 @@ ko'rishi kerak bo'ladi».
 2. **⏱ Qachon shablon** — «10–20 daq» (har lidga tasodifiy), «5–10», «20–40» tugmasi yoki o'zingiz yozasiz (`15`, `10-30`).
 3. **📎 Shablon** — CRM'dagi hamma shablondan (egasi, 2026-12-09: «faqat bot orqali kiritilgani ko'rsatyapti»):
    bo'limlar soni bilan — 👥 FD+RD / FD / RD, 📁 papkalar, 🌐 Umumiy, 👤 Meniki; 📌 mahkamlanganlari birinchi, 20 tadan
-   ko'p bo'lsa — «◀ 1/3 ▶». ⛓ Zanjirlar tanlanmaydi (bot ular qachon tugashini bilmaydi — ekranda aytiladi); Push va
-   Avto-dojim'ning o'z papkalari yo'q.
+   ko'p bo'lsa — «◀ 1/3 ▶». Push va Avto-dojim'ning o'z papkalari yo'q. **⛓ Zanjir ham tanlanadi** (egasi, 2026-12-09:
+   «zanjir shablon ko'rinmayapti, ular kerak»): CRM katalogi zanjirning qismlari orasidagi pauzalarni beradi — bot
+   oxirgi qismi qachon ketishini biladi (kartada: «oxirgi qismi ~3 daq keyin»). 2-matn vaqti zanjir tugagandan keyin
+   hisoblanadi; zanjirning keyingi qismlari (bizniki) «javob» yoki «matningiz» deb olinmaydi; zanjir qismlarining
+   matnida sizning matningiz bo'lsa — qabul qilinmaydi.
 4. **💬 Javob bo'lmasa — matn** (ixtiyoriy, «⏭ Kerak emas»): bot uni CRM'dagi alohida «DOJIM» papkasiga shablon qilib
    qo'shadi (📎 Shablonlar'da ko'rinmaydi), tarjimasiz — aynan siz yozgandek ketadi.
 5. **⏱ Qachon matn** — shablondan necha daqiqa keyin (30 / 60 / 120 yoki yozasiz).
@@ -654,6 +657,24 @@ o'ylab, qayta-qayta yuborib qo'ymasin). Bir nechta qoida bo'lishi mumkin. ⏱ ek
   biror narsa yozsangiz, oxirgi xabar boshqasi bo'lib qoladi va matningiz tanilmay qolishi mumkin. CRM ro'yxati
   300 ta eng yangi chatni beradi.
 - Shu fon 📣 Push uchun yangi lidlarni ham kuzatadi (bugun kelgan lidga Push yo'q).
+
+## 🔒 Shablon nomlari serverda saqlanmaydi
+
+Egasi (2026-12-09): «serverga va senga shablonlar ko'rinmasin — bu shaxsiy mulk, bilimlar hisoblanadi»; «bot shablon
+so'raganimda qisqa soniyaga ko'rsin va esidan chiqarsin, bazada ham qolib ketmasin, ammo CRM'da yo'qolib qolmasin».
+- Shablonlar (fayli, matni, nomi) CRM'da turadi. Bot bazasida faqat raqami (ID), turi va vaqtlar: 📣 Push nomi
+  (`crm_pushes.title`), ⏱ Avto-dojim shablon nomi va 2-matni (`dojim_rules.tpl_title`, `text2`), 📥 guruh bo'limi nomi
+  (`tpl_import.folder`) — bo'sh.
+- Ekran ochilganda nom CRM'dan olinadi va **bir daqiqa** xotirada turadi, keyin unutiladi (`Brief`); ochiq ro'yxat
+  (tugmalar uchun) — 10 daqiqa. CRM javob bermasa (15 soniya) — nom o'rnida «📄 shablon» / «matn», № va turi; Push va
+  Avto-dojim baribir ishlaydi (ular ID bilan yuboradi). 👁 Ko'rish va ✍️ guruhdan ko'chirish — fayl faqat sizga
+  yuboriladi, saqlanmaydi.
+- Yangilanganda eski versiya yozgan nomlar bir marta o'chiriladi — fayldan ham (`secure_delete` + `VACUUM`).
+- Bazada qoladigani: ⏱ Avto-dojim uchun **o'z matningiz** (bot lidga ketgan xabarni shu bilan solishtiradi) va 👥 xodim
+  CRM'idagi papka nomi (nusxani topish uchun).
+- Logga nom yozilmaydi (faqat xato turi). Kodda va testlarda haqiqiy nom yo'q — testlardagi nomlar o'ylab topilgan.
+- Eski 💾 zaxira nusxalarda (Telegram'ga yuborilgan fayllar) eski nomlar bo'lishi mumkin.
+- CRM ekranlarida akkaunt nomi botning o'zi qo'ygan «Push N» va @username siz ko'rinadi (egasi, 2026-12-09).
 
 ## Buyruqlar
 
