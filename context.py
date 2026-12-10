@@ -9,6 +9,9 @@ from zoneinfo import ZoneInfo
 
 # Bir nechta adminga xabar: har biriga o'z tilida qurish uchun (notifier shu yerga qo'yadi)
 LANG: contextvars.ContextVar = contextvars.ContextVar("lang_override", default=None)
+# Botni hozir kim ishlatyapti (Telegram ID): har bir sherik CRM'ga o'z akkaunti bilan kiradi (egasi, 2026-12-10:
+# «u push qilsa — unikidan emas, manikidan ketib qoldi»). So'rov boshida qo'yiladi; fondagi ish — None (asosiy akkaunt).
+ACTOR: contextvars.ContextVar = contextvars.ContextVar("actor", default=None)
 
 
 def tr(uz: str, ru: str) -> str:

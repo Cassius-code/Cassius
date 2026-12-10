@@ -10,7 +10,7 @@ from datetime import datetime
 
 from . import ui
 from .crm import NO_PIN, seal_text
-from .context import tr
+from .context import ACTOR, tr
 from .crm_dojim import FAST, FOLDER, MIN_TRIG, SLOW, has2, hit, norm, parse_delay, text2_of, trigs
 from .panel_crm import (CRM_FIX, KIND_ICON, NAMES_WAIT, PREVIEW_WAIT, TNAME, TPL_PAGE, Brief, _acc_line, _crm_err,
                         _ready, _tpl_kind, all_sections, sec_label)
@@ -126,10 +126,10 @@ async def menu_lines(ctx, r: Req) -> list[str]:
     dj = getattr(ctx, "dojim", None)
     if dj is None:
         return []
-    rules = {x["id"]: x for x in dj.rules()}
+    acc = ctx.crm_pusher.account()                        # har sherik — o'z akkauntining qoidalari
+    rules = {x["id"]: x for x in dj.rules() if x["acc_id"] == acc}
     if not rules:
         return []
-    acc = ctx.crm_pusher.account()
     now = int(dj.clock())
     seen = ctx.db.scalar("SELECT COUNT(*) FROM dojim_chats WHERE acc_id=? AND t0>=?", (acc, day_start(now, ctx.tz)))
     out = [f"⏱ {r.L('Avto-dojim', 'Авто-дожим')} — " + r.L(f"bugun ko'rdi: <b>{seen}</b>", f"сегодня видел: <b>{seen}</b>")]
@@ -180,6 +180,11 @@ async def notify_sent(ctx, ev: dict) -> None:
     """Egasi (2026-12-09): «yuborilgan — yuborildi deb xabar kelsin lid kodi bilan; OK ni bosganimda xabar o'chib
     ketsin». Shablon nomi CRM'dan (xotirada, bir daqiqa); bazada faqat kalit (`sent`)."""
     x = ev["rule"]
+    cp, acc = ctx.crm_pusher, ev.get("acc")
+    staff = ctx.notifier.staff_ids() if hasattr(ctx.notifier, "staff_ids") else ctx.notifier.owner_ids()
+    who = [i for i in staff if acc is not None and cp.account(i) == acc]   # shu akkaunt egasi (sherik)
+    if who:
+        ACTOR.set(who[0])                                  # nom — shu sherikning CRM'idan (vazifaning o'z konteksti)
     try:
         await _names(ctx, [x], force=True)
     except Exception as exc:
@@ -191,7 +196,8 @@ async def notify_sent(ctx, ev: dict) -> None:
         what = _tname(r, x, 60) if ev["step"] == 1 else f"✏️ {_t2(r, x, 60)}"
         return (f"✅ <b>{r.L('Yuborildi', 'Отправлено')}</b> · {r.L('lid', 'лид')} {code or '…'}\n{what}",
                 kb([(r.L("👌 OK", "👌 OK"), f"qn:dj:{ev['key']}")]))
-    ids = [i for i in ctx.notifier.owner_ids() if not ctx.db.flag(note_key(i))]
+    ids = [i for i in who if not ctx.db.flag(note_key(i))] if who else \
+        [i for i in ctx.notifier.owner_ids() if not ctx.db.flag(note_key(i))]   # egasi topilmasa — hamma egalarga
     if ids:
         await ctx.notifier.send_keyed(ids, build, key=f"dj:{ev['key']}")
 
@@ -218,7 +224,7 @@ async def dojim_home(ctx, r: Req):
     ui.view(r, "xd")
     WIZ.pop(r.uid, None)
     dj, acc = ctx.dojim, ctx.crm_pusher.account()
-    rules = dj.rules()
+    rules = [x for x in dj.rules() if x["acc_id"] == acc]  # har sherik — o'z akkauntining qoidalari
     await _names(ctx, rules)
     head = title("⏱", r.L("AVTO-DOJIM", "АВТО-ДОЖИМ"), r.L("matningizdan keyin bot o'zi davom ettiradi",
                                                          "после вашего текста бот продолжит сам"))

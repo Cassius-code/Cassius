@@ -12,7 +12,10 @@ qachon yozganiga qarab»; «lid statuslarini o'zim tanlayman»; «bitta akkaunt 
 * FD'dagi lidga hech narsa ketmaydi; bugun kelgan yangi lidga (FD'dan bugun o'tgan) — o'sha kuni ham (egasi: «stavka
   ketayotgan payti lidga nimadir ketib qolmasligi kerak»). Yangi lid — chat CRM'da bugun birinchi ko'ringan yoki bugun
   FD'da ko'ringan bo'lsa.
-* Akkaunt — bitta (⚙️ → 🔗 CRM → 📲 Akkaunt): CRM o'sha akkauntda ochiladi, Push o'sha akkauntning chatlariga ketadi.
+* Akkaunt — har sherikning o'zi (egasi, 2026-12-10: «u push qilsa — unikidan emas, manikidan ketib qoldi»): botni kim
+  ishlatsa (ACTOR), CRM o'shaning akkauntida ochiladi va Push o'sha akkauntning chatlariga ketadi. Asosiy egasi —
+  ⚙️ → 🔗 CRM → 📲 Akkaunt (umumiy sozlama); sherik — o'zi tanlagani, bo'lmasa botga ulangan o'z Telegram akkaunti yoki
+  👥 Sherik CRM akkaunti. Sheriklarning Push'i bir vaqtda (parallel) ketadi; 📚 Push ro'yxati, ⛓, 🏷 va ⚙️ — umumiy.
 * Kimga: CRM «Все» ro'yxati — CRM'dagi hamma lid (📅 baza sanasi yo'q: eski CRM yo'q, yangisiga hamma lid o'tmagan);
   🏷 statuslar belgilangan bo'lsa — faqat shu statusdagi lidlar. «Ждут ответа» va o'qilmagan xabarli chatlarga — yo'q
   (ularga javob kerak). Hozir gaplashayotganlarga (⏳ jim turish daqiqasi ichida) — yo'q, yuborish paytida ham.
@@ -29,6 +32,7 @@ import logging
 import random
 import time
 
+from .context import ACTOR
 from .crm import LIST_MAX, CrmError, send_key
 from .push import MIN_REPEAT
 from .timeutil import day_start
@@ -48,10 +52,37 @@ class CrmPusher:
         self.db, self.tz, self.notifier, self.hub = db, tz, notifier, hub
         self.base = base                                  # push.Pusher — tezlik, bo'lib yuborish, davr sozlamalari
         self._sleep, self.clock = sleep, clock
-        self.running = False
-        self._stop = False
-        self.progress_text = ""
+        self._runs: dict[int, dict] = {}                  # akkaunt -> {"stop", "progress"} — ketayotgan Push'lar
         self.last: dict | None = None
+        self.last_of: dict[int, dict] = {}
+
+    # ------------------------------------------------------------ ketayotgan Push — har akkauntniki alohida
+    @property
+    def running(self) -> bool:
+        """Botni ishlatayotgan sherikning akkauntida Push ketyaptimi."""
+        return self.account() in self._runs
+
+    @running.setter
+    def running(self, on: bool) -> None:
+        acc = self.account()
+        if on:
+            self._runs.setdefault(acc, {"stop": False, "progress": ""})
+        else:
+            self._runs.pop(acc, None)
+
+    @property
+    def progress_text(self) -> str:
+        return (self._runs.get(self.account()) or {}).get("progress", "")
+
+    @progress_text.setter
+    def progress_text(self, text: str) -> None:
+        run = self._runs.get(self.account())
+        if run is not None:
+            run["progress"] = text
+
+    def busy(self) -> list[int]:
+        """Push ketayotgan akkauntlar (hamma sheriklarniki)."""
+        return list(self._runs)
 
     # ------------------------------------------------------------ 📚 Push'lar (har biri — raqam)
     def pushes(self) -> list:
@@ -86,12 +117,79 @@ class CrmPusher:
         row = self.db.one("SELECT tid FROM crm_push_tpl WHERE push_id=? AND acc_id=?", (pid, acc_id))
         return row["tid"] if row is not None else None
 
-    def got_count(self, pid: int) -> int:
-        return self.db.scalar("SELECT COUNT(*) FROM crm_push_got WHERE push_id=?", (pid,))
+    def got_count(self, pid: int, acc_id: int | None = None) -> int:
+        acc_id = self.account() if acc_id is None else acc_id
+        return self.db.scalar("SELECT COUNT(*) FROM crm_push_got WHERE push_id=? AND acc_id=?", (pid, acc_id))
 
-    # ------------------------------------------------------------ akkaunt (bitta) va 🏷 statuslar
-    def account(self) -> int:
-        """CRM akkaunti (asosiy akkaunt — -1). Tanlanmagan bo'lsa — oldin CRM uchun yoqilgani, bo'lmasa — asosiy."""
+    def missing(self, acc_id: int) -> list:
+        """📚 Push'lar — shu akkaunt CRM'ida shabloni yo'qlari (boshqa sherik qo'shgan: ko'chirish kerak)."""
+        return [p for p in self.pushes() if not self.tpl(p["id"], acc_id)]
+
+    # ------------------------------------------------------------ akkaunt (har sherikniki) va 🏷 statuslar
+    def primary(self) -> int | None:
+        """Umumiy akkaunt (⚙️ → 🔗 CRM → 📲) kimniki: o'sha Telegram akkaunt bilan botga yozadigan odam; bo'lmasa —
+        sozlamadagi birinchi egasi."""
+        sh = self.shared()
+        from .accounts import MAIN
+        if sh == MAIN:
+            ub = getattr(self.hub, "userbot", None) if self.hub is not None else None
+            tg = getattr(ub, "me_id", None)
+        else:
+            row = self.db.one("SELECT user_id FROM accounts WHERE id=?", (sh,))
+            tg = row["user_id"] if row is not None else None
+        if tg is not None and tg in self.people():
+            return tg
+        owners = tuple(getattr(self.notifier, "owners", ()) or ())
+        return owners[0] if owners else None
+
+    def account(self, uid: int | None = None) -> int:
+        """Botni ishlatayotgan sherikning CRM akkaunti (uid berilmasa — ACTOR; fondagi ish — umumiy akkaunt)."""
+        uid = ACTOR.get() if uid is None else uid
+        if uid is not None and uid != self.primary():
+            own = self.own(uid)
+            if own is not None:
+                return own
+        return self.shared()
+
+    def own(self, uid: int) -> int | None:
+        """Sherikning o'z akkaunti: o'zi tanlagani → botga ulangan o'z Telegram akkaunti → 👥 Sherik CRM akkaunti.
+        Topilmasa — None (umumiy akkaunt ishlatiladi, ekranda ogohlantiriladi)."""
+        raw = (self.db.get(f"crm_acc:{uid}") or "").strip()
+        if raw.lstrip("-").isdigit():
+            return int(raw)
+        row = self.db.one("SELECT id FROM accounts WHERE user_id=? AND paused=0 AND session<>'' ORDER BY id", (uid,))
+        if row is not None:
+            return int(row["id"])
+        ub = getattr(self.hub, "userbot", None) if self.hub is not None else None
+        if ub is not None and getattr(ub, "me_id", None) == uid:
+            from .accounts import MAIN
+            return MAIN
+        acc2 = (self.db.get("crm2_acc") or "").strip()
+        if acc2.lstrip("-").isdigit() and not (self.db.get("crm2_bot") or "").strip() and int(acc2) != self.shared():
+            return int(acc2)                              # 👥 sherik CRM'i — o'sha bot, boshqa akkaunt
+        return None
+
+    def unset(self, uid: int | None = None) -> bool:
+        """Sherikning o'z akkaunti topilmadi — Push umumiy akkauntdan ketardi (ruxsat etilmaydi)."""
+        uid = ACTOR.get() if uid is None else uid
+        return uid is not None and uid != self.primary() and self.own(uid) is None
+
+    def accounts(self) -> list[int]:
+        """Hamma sheriklarning CRM akkauntlari (umumiysi birinchi) — ⏱ Avto-dojim, 📚 ko'chirish."""
+        out = [self.shared()]
+        for uid in self.people():
+            acc = self.own(uid) if uid != self.primary() else None
+            if acc is not None and acc not in out:
+                out.append(acc)
+        return out
+
+    def people(self) -> list[int]:
+        """Botdan foydalanadiganlar (egalar va to'liq huquqlilar)."""
+        n = self.notifier
+        return list(n.staff_ids()) if hasattr(n, "staff_ids") else list(n.owner_ids()) if hasattr(n, "owner_ids") else []
+
+    def shared(self) -> int:
+        """Umumiy CRM akkaunti (asosiy akkaunt — -1). Tanlanmagan bo'lsa — oldin CRM uchun yoqilgani, bo'lmasa — asosiy."""
         raw = (self.db.get("crm_acc") or "").strip()
         if raw.lstrip("-").isdigit():
             return int(raw)
@@ -104,7 +202,9 @@ class CrmPusher:
         return MAIN
 
     def set_account(self, acc_id: int) -> None:
-        self.db.set("crm_acc", acc_id)
+        """⚙️ → 🔗 CRM → 📲: asosiy egasi — umumiy akkaunt, sherik — o'ziniki."""
+        uid = ACTOR.get()
+        self.db.set(f"crm_acc:{uid}" if uid is not None and uid != self.primary() else "crm_acc", acc_id)
 
     def statuses(self) -> dict[str, str]:
         """🏷 Belgilangan lid statuslari {qiymat: nomi}; bo'sh — hamma lidlar."""
@@ -304,38 +404,47 @@ class CrmPusher:
         return self.base.estimate_minutes(n)
 
     # ------------------------------------------------------------ yuborish
-    def stop(self) -> None:
-        self._stop = True
+    def stop(self, acc_id: int | None = None) -> None:
+        """⏹ — botni ishlatayotgan sherikning Push'i (boshqasiniki davom etadi)."""
+        run = self._runs.get(self.account() if acc_id is None else acc_id)
+        if run is not None:
+            run["stop"] = True
+
+    def stop_all(self) -> None:
+        for run in self._runs.values():
+            run["stop"] = True
 
     async def run(self, slot: str, pin_for=None) -> dict:
         """pin_for(akkaunt) -> ask_pin: CRM yangi qurilma uchun PIN so'rasa, egasidan so'raydigan funksiya."""
-        if self.running:
-            return {"error": "busy"}
         acc_id = self.account()
+        if acc_id in self._runs:
+            return {"error": "busy"}
+        if self.unset():
+            return {"error": "no_acc"}
         chain = self.chain(acc_id) if self.chain_on() else None
         push = self.current() if chain is None else (chain[0] if chain else None)
         if push is None:
             return {"error": "no_push"}
-        self.running, self._stop = True, False
+        me = self._runs[acc_id] = {"stop": False, "progress": ""}
         started = int(self.clock())
         st = {"sent": 0, "failed": 0, "total": 0, "why": "", "skipped": 0, "capped": False}
         if chain is not None:
             st["chain"] = {}                                 # ⛓ qaysi Push nechta lidga ketdi
         stats = {acc_id: st}
-        run_id = int(self.db.run("INSERT INTO crm_runs(started_ts, slot, push_id, status) VALUES(?,?,?,'running')",
-                                 (started, slot, push["id"])).lastrowid)
+        run_id = int(self.db.run("INSERT INTO crm_runs(started_ts, slot, push_id, status, acc_id) "
+                                 "VALUES(?,?,?,'running',?)", (started, slot, push["id"], acc_id)).lastrowid)
         # ovozli shablonning matni yo'q hisoblanadi (CRM o'zi shunday)
         texts_of = {p["id"]: bool(p["has_text"]) and p["kind"] != "voice" for p in (chain or [push])}
 
         def live() -> None:
-            self.progress_text = f"{st['sent']}/{st['total']}" + (f" · ✖️ {st['failed']}" if st["failed"] else "")
+            me["progress"] = f"{st['sent']}/{st['total']}" + (f" · ✖️ {st['failed']}" if st["failed"] else "")
 
         try:
             sess = self.hub.session(acc_id, pin_for(acc_id) if pin_for is not None else None)
             tids = {p["id"]: self.tpl(p["id"], acc_id) for p in (chain or [push])}
             if not tids[push["id"]]:
                 st["why"] = "bu akkauntda shu Push shabloni yo'q — «➕ Yangi Push»"
-                return self._finish(run_id, push, slot, stats)
+                return self._finish(run_id, push, slot, stats, acc_id)
             aud = await self._audience(sess, acc_id, slot, push["id"])
             items, st["capped"] = aud["items"], aud["capped"]
             st["total"] = len(items)
@@ -346,7 +455,7 @@ class CrmPusher:
             batch_start, batch_sent, errors, first = self.clock(), 0, 0, True
             checked, fresh = self.clock(), {}
             for chat, talk, pid in items:
-                if self._stop:
+                if me["stop"]:
                     break
                 if not first:
                     if drip_n and batch_sent >= drip_n:
@@ -356,7 +465,7 @@ class CrmPusher:
                         batch_start, batch_sent = self.clock(), 0
                     else:
                         await self._sleep(random.uniform(lo, hi))
-                    if self._stop:
+                    if me["stop"]:
                         break
                 if idle and self.clock() - checked >= RECHECK:   # orada gaplashib qolganlar — o'tkaziladi
                     fresh = {r["chat"]: r for r in await sess.chats("all")}
@@ -389,22 +498,30 @@ class CrmPusher:
         except CrmError as exc:
             st["why"] = str(exc)[:160]
         except asyncio.CancelledError:
-            self._finish(run_id, push, slot, stats)
+            self._finish(run_id, push, slot, stats, acc_id)
             raise
         except Exception as exc:
             log.exception("CRM Push")
             st["why"] = type(exc).__name__
-        return self._finish(run_id, push, slot, stats)
+        return self._finish(run_id, push, slot, stats, acc_id)
 
-    def _finish(self, run_id: int, push, slot: str, stats: dict) -> dict:
-        self.running = False
-        status = "stopped" if self._stop else "done"
+    def _finish(self, run_id: int, push, slot: str, stats: dict, acc_id: int) -> dict:
+        me = self._runs.pop(acc_id, None) or {}
+        status = "stopped" if me.get("stop") else "done"
         sent = sum(v["sent"] for v in stats.values())
         failed = sum(v["failed"] for v in stats.values())
         total = sum(v["total"] for v in stats.values())
         self.db.run("UPDATE crm_runs SET finished_ts=?, total=?, sent=?, failed=?, status=?, note=? WHERE id=?",
                     (int(self.clock()), total, sent, failed, status,
                      json.dumps({str(a): v for a, v in stats.items()}, ensure_ascii=False), run_id))
-        self.last = {"run_id": run_id, "push_id": push["id"], "slot": slot, "status": status, "stats": stats}
-        self.progress_text = ""
+        self.last = self.last_of[acc_id] = {"run_id": run_id, "push_id": push["id"], "slot": slot, "status": status,
+                                            "stats": stats, "acc": acc_id}
         return self.last
+
+    def last_run(self, acc_id: int | None = None):
+        """🧾 Shu akkauntning oxirgi Push'i (bazadan). Eski yozuvlar (akkauntsiz) — umumiy akkauntniki."""
+        acc_id = self.account() if acc_id is None else acc_id
+        if acc_id == self.shared():
+            return self.db.one("SELECT * FROM crm_runs WHERE acc_id=? OR acc_id IS NULL ORDER BY id DESC LIMIT 1",
+                               (acc_id,))
+        return self.db.one("SELECT * FROM crm_runs WHERE acc_id=? ORDER BY id DESC LIMIT 1", (acc_id,))

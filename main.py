@@ -206,7 +206,7 @@ async def amain() -> None:
     log.info("To'xtayapman…")
     pusher.shutdown()                                     # Push «uzildi» — qayta ishga tushganda joyidan davom etadi
     await pusher.wait_idle(5)
-    crm_pusher.stop()
+    crm_pusher.stop_all()
     for t in tasks:
         t.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)

@@ -434,7 +434,8 @@ CREATE INDEX IF NOT EXISTS idx_crm_got_chat ON crm_push_got(acc_id, chat, ts);
 CREATE TABLE IF NOT EXISTS crm_runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT, started_ts INTEGER NOT NULL, finished_ts INTEGER,
     slot TEXT NOT NULL DEFAULT '', push_id INTEGER, total INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL DEFAULT 0,
-    failed INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'running', note TEXT NOT NULL DEFAULT ''
+    failed INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'running', note TEXT NOT NULL DEFAULT '',
+    acc_id INTEGER                            -- qaysi akkauntdan (har sherikniki alohida; eskilari — NULL)
 );
 -- 👥 sherik CRM'i (egasi, 2026-12-09): bizning shablon → sherik CRM'idagi nusxasi (✏️ nomi va 🗑 o'chirish u yerda ham)
 CREATE TABLE IF NOT EXISTS crm_mirror (

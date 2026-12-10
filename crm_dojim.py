@@ -12,6 +12,8 @@ yuborsin». Matnni egasi botga bir marta yozadi; bot uni CRM'da taniydi («faqat
 * 1-qadam — egasi aytgandek, shartsiz. 2-qadam — faqat shablondan keyin hech kim yozmagan bo'lsa (lid ham, xodim ham).
 * FD'dagi lidga hech narsa ketmaydi (stavka). Har qadam o'z kaliti bilan — CRM ikki marta yubormaydi.
 * Bazada faqat chat ID va vaqtlar (qaysi qoida, qachon, nima bo'ldi).
+* Har sherik — o'z akkaunti (egasi, 2026-12-10): qoida qaysi akkauntda tuzilgan bo'lsa, o'sha CRM kuzatiladi; bot hamma
+  sheriklarning akkauntlarini navbat bilan tekshiradi.
 """
 from __future__ import annotations
 
@@ -105,13 +107,30 @@ class Dojim:
     def __init__(self, db, tz, hub, pusher, clock=time.time, sleep=asyncio.sleep):
         self.db, self.tz, self.hub, self.pusher = db, tz, hub, pusher
         self.clock, self._sleep = clock, sleep
-        self.last_ok = 0
-        self.last_error = ""
+        self.ok_of: dict[int, int] = {}               # akkaunt → oxirgi muvaffaqiyatli tekshiruv
+        self.err_of: dict[int, str] = {}              # akkaunt → oxirgi xato
         self.codes: dict[str, str] = {}               # chat → lid kodi (faqat xotirada, ro'yxatdan)
         self.on_sent = None                           # yuborilganda: on_sent(hodisa) — «✅ Yuborildi» xabari
-        self._fd: set = set()
-        self._fd_ts = 0
+        self._fd: dict[int, set] = {}
+        self._fd_ts: dict[int, int] = {}
         self._move_ts = -MOVE_EVERY
+
+    # ------------------------------------------------------------ holat — botni ishlatayotgan sherikning akkaunti
+    @property
+    def last_ok(self) -> int:
+        return self.ok_of.get(self.pusher.account(), 0)
+
+    @last_ok.setter
+    def last_ok(self, ts: int) -> None:
+        self.ok_of[self.pusher.account()] = ts
+
+    @property
+    def last_error(self) -> str:
+        return self.err_of.get(self.pusher.account(), "")
+
+    @last_error.setter
+    def last_error(self, why: str) -> None:
+        self.err_of[self.pusher.account()] = why
 
     # ------------------------------------------------------------ qoidalar
     def rules(self) -> list:
@@ -146,40 +165,52 @@ class Dojim:
 
     # ------------------------------------------------------------ fon
     def interval(self) -> int:
-        acc = self.pusher.account()
-        busy = any(self.ready(r, acc) for r in self.rules()) or self.db.scalar(
+        busy = any(self.ready(r, r["acc_id"]) for r in self.rules()) or self.db.scalar(
             "SELECT COUNT(*) FROM dojim_chats WHERE state IN ('wait1','wait2')")
         return FAST if busy else SLOW
+
+    def watched(self) -> list[int]:
+        """Kuzatiladigan akkauntlar: hamma sheriklarniki + qoidasi yoki kutayotgan lidi bor akkauntlar."""
+        out = list(self.pusher.accounts())
+        for r in self.db.all("SELECT DISTINCT acc_id FROM dojim_rules WHERE off=0 UNION "
+                             "SELECT DISTINCT acc_id FROM dojim_chats WHERE state IN ('wait1','wait2')"):
+            if r["acc_id"] not in out:
+                out.append(r["acc_id"])
+        return out
 
     async def loop(self) -> None:
         NO_PIN.set(True)                                  # fonda PIN so'ralmaydi (eslab qolingani bo'lsa — o'zi)
         while True:
-            try:
-                if (self.db.get("crm_bot") or "").strip() and self.hub.client_of(self.pusher.account()) is not None:
-                    await self.tick()
-            except asyncio.CancelledError:
-                raise
-            except CrmError as exc:
-                self.last_error = str(exc)[:160]
-            except Exception as exc:
-                log.exception("Avto-dojim")
-                self.last_error = type(exc).__name__
+            if (self.db.get("crm_bot") or "").strip():
+                for acc in self.watched():
+                    if self.hub.client_of(acc) is None:
+                        continue
+                    try:
+                        await self.tick(acc)
+                    except asyncio.CancelledError:
+                        raise
+                    except CrmError as exc:
+                        self.err_of[acc] = str(exc)[:160]
+                    except Exception as exc:
+                        log.exception("Avto-dojim")
+                        self.err_of[acc] = type(exc).__name__
             await self._sleep(self.interval())
 
-    async def tick(self) -> dict:
-        """Bir aylanish: ro'yxat → yangi lidlar (📣 Push uchun) → egasining matni → vaqti kelgan qadamlar."""
-        acc = self.pusher.account()
+    async def tick(self, acc: int | None = None) -> dict:
+        """Bir aylanish (bitta akkaunt): ro'yxat → yangi lidlar (📣 Push uchun) → egasining matni → vaqti kelgan qadamlar."""
+        acc = self.pusher.account() if acc is None else acc
         now = int(self.clock())
         sess = self.hub.session(acc)
-        if not self.db.flag("dojim_t2_moved") and now - self._move_ts >= MOVE_EVERY:
+        if acc == self.pusher.shared() and not self.db.flag("dojim_t2_moved") and now - self._move_ts >= MOVE_EVERY:
             self._move_ts = now
             await self._move_t2(sess)
         rules = {r["id"]: r for r in self.rules()}
         live = [r for r in rules.values() if self.ready(r, acc)]
         rows = await sess.chats("all", pv=bool(live))
-        if now - self._fd_ts >= FD_EVERY or self._fd_ts > now:
-            self._fd, self._fd_ts = await self.pusher.fd_chats(sess), now
-        fd = self._fd
+        last_fd = self._fd_ts.get(acc, -FD_EVERY)
+        if now - last_fd >= FD_EVERY or last_fd > now:
+            self._fd[acc], self._fd_ts[acc] = await self.pusher.fd_chats(sess), now
+        fd = self._fd.get(acc, set())
         self.pusher.note_seen(acc, rows, fd, now)
         by = {r["chat"]: r for r in rows}
         if len(self.codes) > 5000:
@@ -257,7 +288,8 @@ class Dojim:
                 continue
             sent = int(self.clock())
             sent_ev.append({"key": f"{p['rid']}x{1 if state == 'wait1' else 2}", "chat": p["chat"],
-                            "code": self.codes.get(p["chat"], ""), "rule": rule, "step": 1 if state == "wait1" else 2})
+                            "code": self.codes.get(p["chat"], ""), "rule": rule, "step": 1 if state == "wait1" else 2,
+                            "acc": acc})
             if state == "wait1":
                 nxt = "wait2" if has2(rule) else "done"
                 self.db.run("UPDATE dojim_chats SET sent1=?, due2=?, state=? WHERE acc_id=? AND chat=? AND t0=?",
@@ -268,7 +300,7 @@ class Dojim:
                             (sent, *key))
                 out["sent2"] += 1
         self.db.run("DELETE FROM dojim_chats WHERE state NOT IN ('wait1','wait2') AND t0<?", (now - KEEP_DAYS * 86400,))
-        self.last_ok, self.last_error = now, ""
+        self.ok_of[acc], self.err_of[acc] = now, ""
         for ev in sent_ev:                                # «✅ Yuborildi» — lid kodi bilan (egasi, 2026-12-09)
             if self.on_sent is not None:
                 try:

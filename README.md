@@ -468,14 +468,30 @@ alohida yozuvlar (masalan bitta chek) olinmaydi.
 
 CRM'ning o'z avto Push'i ishlamayapti — Push'ni bot CRM orqali qiladi (egasi, 2026-12-08: «uzim vaqtinchalik qib
 turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sherik ham botdan to'liq foydalanadi (⚙️ →
-🤝 Sheriklar orqali qo'shiladi, 👑 xo'jayin) — hammasi bitta CRM akkaunti orqali.
+🤝 Sheriklar orqali qo'shiladi, 👑 xo'jayin) — **har kim o'z CRM akkaunti bilan** (pastda, «👥 Har sherik — o'z akkaunti»).
 
 **🔗 CRM ulanishi — ⚙️ Sozlamalar → 🔗 CRM** (📣 Push ham, 📎 Shablonlar ham shu orqali; ulanmagan bo'lsa 📣 Push'da
 «🔗 CRM ulash» tugmasi chiqadi):
 - **🤖 CRM boti** — CRM ochiladigan botning username'i (`crm_bot`).
-- **📲 Akkaunt** — bitta (egasi: «bitta akkount ulanadi va unda crm boladi tamom»): CRM shu akkauntda ochiladi, Push
-  va shablonlar shu akkaunt orqali ketadi. Tanlov — botga ulangan akkauntlar (⚙️ → 📲 Akkauntlar). Hali
-  tanlanmagan bo'lsa — oldin yoqilgan birinchi akkaunt olinadi.
+- **📲 Akkaunt** — har kimniki o'zi: CRM shu akkauntda ochiladi, Push va shablonlar shu akkaunt orqali ketadi. Tanlov —
+  botga ulangan akkauntlar (⚙️ → 📲 Akkauntlar). Asosiy egasi tanlagani — umumiy (`crm_acc`; hali tanlanmagan bo'lsa —
+  oldin yoqilgan birinchi akkaunt); sherik tanlagani — faqat uniki (`crm_acc:<Telegram ID>`).
+- **👥 Har sherik — o'z akkaunti** (egasi, 2026-12-10: «u push qilsa — unikidan emas, manikidan ketib qoldi va undan
+  hech qanday PIN so'ramadi»). Botni kim ishlatsa, CRM o'shaning akkauntida ochiladi — 📣 Push, 📎 Shablonlar,
+  ⏱ Avto-dojim, 🔐 tekshirish va PIN ham. Asosiy egasi — umumiy akkaunt (u kimning Telegram'i bo'lsa, o'sha; bo'lmasa —
+  sozlamadagi birinchi egasi). Sherik — o'zi 📲 da tanlagani → bo'lmasa botga ulangan o'z Telegram akkaunti (u botga
+  qaysi akkauntdan yozsa) → bo'lmasa 👥 Sherik CRM akkaunti (o'sha CRM boti). Hech biri topilmasa — Push **boshlanmaydi**
+  («⚠️ Sizning CRM akkauntingiz tanlanmagan — ⚙️ → 🔗 CRM → 📲 Akkaunt»): boshqaning akkauntidan ketib qolmasin.
+  - **📣 Push bir vaqtda** — har akkauntniki alohida ketadi (biri ikkinchisini kutmaydi); ⏹ — faqat o'zinikini
+    to'xtatadi; jonli son, 🧾 natija va «Oldi» soni — har kimniki o'zi (`crm_runs.acc_id`).
+  - **📚 Push ro'yxati umumiy** — №, ⛓ zanjir, 🏷 statuslar va ⚙️ sozlamalar bitta. ➕ Yangi Push — avval o'zingizning
+    CRM'ingizga, keyin sheriklarning CRM'iga ham («👥 Sherik CRM'iga ham ✅» yoki sababi). Shabloni CRM'ingizda yo'q
+    Push (oldin qo'shilgan yoki sherik CRM'i keyin ulangan) — 📣 ochilganda bot o'zi ko'chiradi: sherik CRM'idagi
+    nusxasidan, o'sha nom va fayl bilan («⏳ N ta Push sizning CRM'ingizga ko'chirilmoqda»; bo'lmasa — sababi, 2 daqiqadan
+    keyin o'zi qayta uradi). Nomi va fayli faqat ko'chirish paytida xotirada.
+  - **⏱ Avto-dojim** — bot hamma sheriklarning akkauntlarini navbat bilan kuzatadi; har kim faqat o'z qoidalarini
+    ko'radi; «✅ Yuborildi» — o'sha akkaunt egasiga.
+  - **📎 / 👥** — kim qo'shsa, ikkinchisiga: egasi qo'shsa — 👥 sherik CRM'iga, sherik qo'shsa — umumiy akkauntga.
 - **🔐 Kirishni tekshirish** — CRM'ga kirib ko'radi: «PUSH» papkasidagi shablonlar, chatlar va lid statuslari soni.
   Yangi qurilmaga CRM PIN so'rasa — bot shu chatda so'raydi (xabar darhol o'chadi), qurilma kaliti
   `crm_key:<akkaunt>`. Ekranlar (🏷, ☀️ hisob, 📎) PIN kutmaydi: CRM'ga kirib bo'lmasa — sababi,

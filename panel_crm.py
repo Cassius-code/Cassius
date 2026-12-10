@@ -125,6 +125,9 @@ def _acc_name(ctx, r: Req, acc_id: int) -> str:
 
 def _acc_line(ctx, r: Req) -> str:
     acc = ctx.crm_pusher.account()
+    if ctx.crm_pusher.unset():                             # sherik — o'z akkaunti topilmadi
+        return r.L("⚠️ sizniki tanlanmagan — ⚙️ Sozlamalar → 🔗 CRM → 📲 Akkaunt",
+                   "⚠️ ваш не выбран — ⚙️ Настройки → 🔗 CRM → 📲 Аккаунт")
     for a, name, online in _accounts(ctx, r):
         if a == acc:
             name = name.removeprefix("📲 ")
@@ -138,7 +141,7 @@ def crm_line(ctx, r: Req) -> str:
     return _acc_line(ctx, r) + " · " + (f"@{h(bot)}" if bot else r.L("⚠️ CRM boti ko'rsatilmagan", "⚠️ бот CRM не указан"))
 
 
-NAMES_TRY = [-1e9]
+NAMES_TRY: dict[int, float] = {}                 # akkaunt → oxirgi so'rov (CRM javob bermasa — ekran har safar kutmasin)
 NAMES_WAIT = 15                                  # nomlar CRM'dan shuncha soniyada kelmasa — ekran nomsiz chiqadi
 
 
@@ -157,9 +160,9 @@ async def push_names(ctx, force: bool = False) -> None:
         return
     if not force and all((cp.tpl(p["id"], acc) or "") in TNAME for p in cp.pushes() if cp.tpl(p["id"], acc)):
         return
-    if time.monotonic() - NAMES_TRY[0] < (5 if force else 60):   # CRM javob bermasa — ekran har safar kutmasin
+    if time.monotonic() - NAMES_TRY.get(acc, -1e9) < (5 if force else 60):
         return
-    NAMES_TRY[0] = time.monotonic()
+    NAMES_TRY[acc] = time.monotonic()
     tok = NO_PIN.set(True)
     try:
         remember(await asyncio.wait_for(ctx.crm.session(acc).templates(PUSH_FOLDER), NAMES_WAIT))
@@ -187,7 +190,7 @@ def menu_lines(ctx, r: Req) -> list[str]:
     if cp.running:
         out.append(f"⏳ {r.L('Yuborilmoqda', 'Идёт рассылка')} — <b>{h(cp.progress_text or '…')}</b>")
     else:
-        last = ctx.db.one("SELECT * FROM crm_runs ORDER BY id DESC LIMIT 1")
+        last = cp.last_run()
         if last is not None:
             out.append("🧾 " + _run_line(ctx, r, last).split("\n")[0])
     out.append(f"📲 {r.L('Akkaunt', 'Аккаунт')} — {_acc_line(ctx, r)}")
@@ -239,6 +242,11 @@ def _ready(ctx, r: Req) -> str | None:
         return r.L("⚠️ Avval CRM botini yozing: ⌂ Menyu → ⚙️ Sozlamalar → 🔗 CRM → «🤖 CRM boti»",
                    "⚠️ Сначала укажите бот CRM: ⌂ Меню → ⚙️ Настройки → 🔗 CRM → «🤖 Бот CRM»")
     acc = ctx.crm_pusher.account()
+    if ctx.crm_pusher.unset():
+        return r.L("⚠️ Sizning CRM akkauntingiz tanlanmagan: ⌂ Menyu → ⚙️ Sozlamalar → 🔗 CRM → «📲 Akkaunt». "
+                   "Ro'yxatda yo'q bo'lsa — avval ⚙️ → 📲 Akkauntlar orqali ulang.",
+                   "⚠️ Ваш аккаунт CRM не выбран: ⌂ Меню → ⚙️ Настройки → 🔗 CRM → «📲 Аккаунт». "
+                   "Нет в списке — сначала подключите: ⚙️ → 📲 Аккаунты.")
     if not any(a == acc and online for a, _n, online in _accounts(ctx, r)):
         return r.L("⚠️ CRM akkaunti ulanmagan: ⌂ Menyu → ⚙️ Sozlamalar → 🔗 CRM → «📲 Akkaunt»",
                    "⚠️ Аккаунт CRM не подключён: ⌂ Меню → ⚙️ Настройки → 🔗 CRM → «📲 Аккаунт»")
@@ -315,9 +323,9 @@ async def home(ctx, r: Req):
         now_push = [f"📚 <b>{_push_label(ctx, r, cur)}</b>",
                     r.L(f"Oldi: <b>{cp.got_count(cur['id'])}</b> ta lid — ularga bu Push boshqa ketmaydi",
                         f"Получили: <b>{cp.got_count(cur['id'])}</b> — им этот Пуш больше не уйдёт")]
-        if not cp.tpl(cur["id"], acc):
-            now_push.append(r.L("⚠️ Bu akkauntda shu Push shabloni yo'q — «➕ Yangi Push» bilan qayta qo'shing",
-                                "⚠️ В этом аккаунте нет шаблона этого Пуша — добавьте заново «➕ Новый Пуш»"))
+    sync = sync_note(ctx, r, acc)                          # 📚 umumiy: sherik qo'shgan Push'lar — shu CRM'ga ham
+    if sync:
+        now_push.append(sync)
     n = cp.limit()
     rules = [f"🏷 {r.L('Statuslar', 'Статусы')} — <b>{_statuses_text(ctx, r)}</b>",
              f"🗓 {r.L('Davr', 'Период')} — {_period_text(ctx, r)} · "
@@ -336,7 +344,7 @@ async def home(ctx, r: Req):
                            r.L("<i>Raqamlar shu yerda o'zi yangilanadi. Menyuga o'tsangiz ham Push davom etadi.</i>",
                                "<i>Цифры обновляются здесь сами. Можно уйти в меню — рассылка продолжится.</i>")]))
     else:
-        last = db.one("SELECT * FROM crm_runs ORDER BY id DESC LIMIT 1")
+        last = cp.last_run()
         if last is not None:
             parts.append(card([_run_line(ctx, r, last)]))
     rows = []
@@ -398,14 +406,15 @@ async def start(ctx, r: Req):
         return r.L("⏳ Push allaqachon ketyapti", "⏳ Рассылка уже идёт")
     cur = cp.current()
     chain = cp.chain(cp.account()) if cp.chain_on() else None
-    if (cur if chain is None else chain) in (None, []):
-        return r.L("⚠️ Avval Push qo'shing — «➕ Yangi Push»", "⚠️ Сначала добавьте Пуш — «➕ Новый Пуш»")
     err = _ready(ctx, r)
     if err:
         return err
-    if chain is None and not cp.tpl(cur["id"], cp.account()):
-        return r.L("⚠️ Bu akkauntda shu Push shabloni yo'q — «➕ Yangi Push» bilan qayta qo'shing",
-                   "⚠️ В этом аккаунте нет шаблона этого Пуша — добавьте заново «➕ Новый Пуш»")
+    if (chain is None and cur is not None and not cp.tpl(cur["id"], cp.account())) or (chain == [] and cp.pushes()):
+        sync_start(ctx, cp.account(), r.lang)              # sherik qo'shgan Push — shu CRM'ga ko'chiriladi
+        return r.L("⏳ Push sizning CRM'ingizga ko'chirilmoqda — bir-ikki daqiqadan keyin qayta bosing",
+                   "⏳ Пуш копируется в вашу CRM — нажмите снова через минуту-две")
+    if (cur if chain is None else chain) in (None, []):
+        return r.L("⚠️ Avval Push qo'shing — «➕ Yangi Push»", "⚠️ Сначала добавьте Пуш — «➕ Новый Пуш»")
     if len(r.args) >= 2 and r.args[1] == "go":
         _run_job(ctx, r, slot)
         await asyncio.sleep(0)                             # Push boshlansin — ekranda darhol «yuborilmoqda»
@@ -476,6 +485,10 @@ def _run_job(ctx, r: Req, slot: str) -> None:
 
     async def job():
         res = await cp.run(slot, lambda acc: pin_asker(ctx, chat, uid, lang, _acc_name(ctx, r, acc)))
+        if res.get("error") == "no_acc":
+            await ctx.bot.send_message(chat, L("⚠️ Push boshlanmadi: sizning CRM akkauntingiz tanlanmagan — ⚙️ → 🔗 CRM "
+                                               "→ 📲 Akkaunt", "⚠️ Пуш не начат: ваш аккаунт CRM не выбран — ⚙️ → "
+                                               "🔗 CRM → 📲 Аккаунт"))
         if res.get("error"):
             return
         v = next(iter(res["stats"].values()))
@@ -743,9 +756,10 @@ async def account(ctx, r: Req):
         if any(a == acc for a, _n, _o in _accounts(ctx, r)):
             cp.set_account(acc)
         ui.view(r, "xa")
-    cur = cp.account()
-    lines = [r.L("📣 Push va 📎 Shablonlar shu akkaunt orqali ishlaydi: CRM shu akkauntda ochiladi.",
-                 "📣 Пуш и 📎 Шаблоны работают через этот аккаунт: CRM открывается в нём."),
+    cur = None if cp.unset() else cp.account()
+    lines = [r.L("📣 Push, 📎 Shablonlar va ⏱ Avto-dojim sizda shu akkaunt orqali ishlaydi: CRM shu akkauntda ochiladi. "
+                 "Har sherik o'zinikini tanlaydi.", "📣 Пуш, 📎 Шаблоны и ⏱ Авто-дожим у вас работают через этот "
+                 "аккаунт: CRM открывается в нём. Каждый партнёр выбирает свой."),
              f"{r.L('Hozir', 'Сейчас')}: <b>{_acc_line(ctx, r)}</b>"]
     rows = [[(("✅ " if a == cur else "⚪ ") + ("🟢 " if online else "🔴 ") + name.removeprefix("📲 ")[:40], f"xa:s:{a}")]
             for a, name, online in _accounts(ctx, r)]
@@ -835,17 +849,29 @@ def _mbot(ctx) -> str:
 
 
 def _is_self(ctx, acc: int, bot: str) -> bool:
-    """Bot CRM'ga o'zi kiradigan akkaunt (o'sha botda) — sherik emas: shablonlar o'ziga ikki marta qo'shilmasin."""
-    return bot.lower() == _main_bot(ctx).lower() and acc == ctx.crm_pusher.account()
+    """Umumiy akkaunt (⚙️ → 🔗 CRM → 📲, o'sha botda) — sherik emas: shablonlar o'ziga ikki marta qo'shilmasin."""
+    return bot.lower() == _main_bot(ctx).lower() and acc == ctx.crm_pusher.shared()
 
 
-def _mirror(ctx) -> tuple[int, str] | None:
+def _pair(ctx) -> tuple[int, str] | None:
     """(akkaunt, bot) — 👥 sherik CRM'i ulangan va yoqilgan bo'lsa."""
     db = ctx.db
     bot, acc = _mbot(ctx), (db.get("crm2_acc") or "").strip()
     if not bot or not acc.lstrip("-").isdigit() or db.get("crm2_off") == "1" or _is_self(ctx, int(acc), bot):
         return None
     return int(acc), bot
+
+
+def _mirror(ctx) -> tuple[int, str] | None:
+    """Shablon qayerga takrorlanadi (botni kim ishlatayotganiga qarab): umumiy akkaunt egasi → 👥 sherik CRM'i;
+    sherik o'zi (uning akkaunti — 👥 dagisi) → umumiy akkaunt. Ikkalasi bir xil bo'lsa — hech qayerga."""
+    m = _pair(ctx)
+    if m is None:
+        return None
+    mine = ctx.crm_pusher.account()
+    if m[0] == mine and m[1].lower() == _main_bot(ctx).lower():
+        return ctx.crm_pusher.shared(), _main_bot(ctx)
+    return None if m[0] == mine else m
 
 
 def _mirror_lines(ctx, r: Req) -> list[str]:
@@ -1072,30 +1098,14 @@ def _copy_job(ctx, r: Req) -> None:
                     if t["id"] in had:
                         n["had"] += 1
                         continue
-                    if t.get("parts") or t["kind"] not in KIND_UZ:
-                        n["chain"] += 1
-                        continue
-                    txt = (t.get("ru") or t.get("uz") or "").strip()
-                    p = {"kind": t["kind"], "text": txt, "data": b"", "mime": "", "name": ""}
-                    if t["kind"] != "text":
-                        try:
-                            async with _TLOCK:
-                                data, ctype = await asyncio.wait_for(src.tpl_media(t), 300)
-                        except Exception as exc:
-                            n["bad"] += 1
-                            why = why or _crm_err(R2, exc)
-                            continue
-                        if not data:
-                            n["bad"] += 1
-                            continue
-                        if len(data) > BIN_MAX:
-                            n["big"] += 1
-                            continue
-                        mime = (ctype or "").split(";")[0].strip() or "application/octet-stream"
-                        p.update(data=data, mime=mime, name={"round": "round.mp4", "video": "video.mp4", "photo": "photo.jpg",
-                                                              "file": "file"}.get(t["kind"], ""))
-                    elif not txt:
+                    try:
+                        p = await _payload(src, t)
+                    except Exception as exc:
                         n["bad"] += 1
+                        why = why or _crm_err(R2, exc)
+                        continue
+                    if isinstance(p, str):
+                        n[{"chain": "chain", "big": "big"}.get(p, "bad")] += 1
                         continue
                     err = await mirror_add(ctx, R2, key, t["title"], p, t["id"])
                     if err is None:
@@ -1228,6 +1238,125 @@ async def _put(s, folder: str, name: str, p: dict) -> tuple[str, str]:
     return await s.add_template(folder, name, kind, f, p["name"], p["text"]), kind
 
 
+async def _payload(src, t: dict) -> dict | str:
+    """CRM shabloni → _put uchun {kind, text, data, mime, name} (fayl faqat xotirada) yoki sabab: "chain" (zanjir yoki
+    albom — CRM bir bo'lakda bermaydi), "big" (50 MB dan katta), "empty"."""
+    if t.get("parts") or t["kind"] not in KIND_UZ:
+        return "chain"
+    txt = (t.get("ru") or t.get("uz") or "").strip()
+    p = {"kind": t["kind"], "text": txt, "data": b"", "mime": "", "name": ""}
+    if t["kind"] == "text":
+        return p if txt else "empty"
+    async with _TLOCK:
+        data, ctype = await asyncio.wait_for(src.tpl_media(t), 300)
+    if not data:
+        return "empty"
+    if len(data) > BIN_MAX:
+        return "big"
+    mime = (ctype or "").split(";")[0].strip() or "application/octet-stream"
+    p.update(data=data, mime=mime, name={"round": "round.mp4", "video": "video.mp4", "photo": "photo.jpg",
+                                          "file": "file"}.get(t["kind"], ""))
+    return p
+
+
+# ───────────────────────── 📚 umumiy Push ro'yxati (egasi, 2026-12-10: «bitta umumiy ro'yxat»): har Push har sherikning
+# CRM'ida o'z shabloni bilan. Yangi Push — hammasiga birdan; shabloni yo'q Push (oldin qo'shilgan yoki sherik CRM'i
+# keyin ulangan) — bot o'zi boshqa sherikning CRM'idagi nusxasidan ko'chiradi. Nomi va fayli faqat ko'chirish paytida
+# xotirada.
+SYNC: dict[int, dict] = {}                       # akkaunt → {"busy", "ts", "ok", "bad", "why"}
+SYNC_EVERY = 120                                 # muvaffaqiyatsiz bo'lsa — shuncha soniyadan keyin qayta
+
+
+async def sync_pushes(ctx, acc: int, lang: str = "uz") -> dict:
+    """Shu akkaunt CRM'ida shabloni yo'q 📚 Push'larni boshqa sherikning CRM'idan ko'chiradi. -> {ok, bad, why}."""
+    cp = ctx.crm_pusher
+    st = SYNC.setdefault(acc, {"busy": False, "ts": 0.0, "ok": 0, "bad": 0, "why": ""})
+    if st["busy"] or ctx.crm is None or ctx.crm.client_of(acc) is None or not cp.missing(acc):
+        return st
+    st.update(busy=True, ts=time.monotonic(), ok=0, bad=0, why="")
+    R2 = _LangR(lang)
+    tok = NO_PIN.set(True)                             # fonda PIN so'ralmaydi — eslab qolingani bo'lsa o'zi
+    try:
+        dst, dfold, src_of = ctx.crm.session(acc), None, {}
+        for p in cp.missing(acc):
+            done = False
+            for row in ctx.db.all("SELECT acc_id, tid FROM crm_push_tpl WHERE push_id=? AND acc_id<>?", (p["id"], acc)):
+                sa = row["acc_id"]
+                if ctx.crm.client_of(sa) is None:
+                    continue
+                try:
+                    if sa not in src_of:
+                        s = ctx.crm.session(sa)
+                        f = await asyncio.wait_for(s.ensure_folder(PUSH_FOLDER), PREVIEW_WAIT)
+                        items = remember(await asyncio.wait_for(s.templates(f), PREVIEW_WAIT))
+                        src_of[sa] = (s, {t["id"]: t for t in items})
+                    s, items = src_of[sa]
+                    t = items.get(row["tid"])
+                    if t is None:
+                        continue
+                    pay = await _payload(s, t)
+                    if isinstance(pay, str):
+                        st["why"] = st["why"] or {"chain": R2.L("zanjir yoki albom — CRM'da qo'lda qo'shing",
+                                                                "цепочка или альбом — добавьте в CRM вручную"),
+                                                  "big": R2.L("fayl 50 MB dan katta", "файл больше 50 МБ")}.get(
+                                                      pay, R2.L("shablon bo'sh", "шаблон пустой"))
+                        break
+                    if dfold is None:
+                        dfold = await asyncio.wait_for(dst.ensure_folder(PUSH_FOLDER), PREVIEW_WAIT)
+                    tid, _k = await asyncio.wait_for(_put(dst, dfold, t["title"], pay), 300)
+                    cp.set_tpl(p["id"], acc, tid)
+                    TNAME[tid] = t["title"]
+                    st["ok"] += 1
+                    done = True
+                    break
+                except Exception as exc:
+                    st["why"] = st["why"] or _crm_err(R2, exc)
+                    if not isinstance(exc, (CrmError, asyncio.TimeoutError)):
+                        log.exception("📚 Push'ni sherik CRM'iga ko'chirish")
+            if not done:
+                st["bad"] += 1
+    finally:
+        NO_PIN.reset(tok)
+        st["busy"] = False
+        st["ts"] = time.monotonic()
+    return st
+
+
+def sync_start(ctx, acc: int, lang: str = "uz") -> None:
+    """Fonda ko'chirish (ekran kutib qolmaydi). Oxirgi urinish muvaffaqiyatsiz bo'lsa — SYNC_EVERY dan keyin qayta."""
+    st = SYNC.get(acc) or {}
+    if st.get("busy") or ctx.crm is None or ctx.crm.client_of(acc) is None or not ctx.crm_pusher.missing(acc):
+        return
+    if st.get("bad") and time.monotonic() - st.get("ts", 0) < SYNC_EVERY:
+        return
+    SYNC.setdefault(acc, {"busy": False, "ts": 0.0, "ok": 0, "bad": 0, "why": ""})["busy"] = True
+
+    async def job():
+        SYNC[acc]["busy"] = False
+        await sync_pushes(ctx, acc, lang)
+    ui.bg(job())
+
+
+def sync_note(ctx, r: Req, acc: int) -> str:
+    """📣 bosh sahifa uchun: shabloni bu CRM'da yo'q Push'lar — ko'chirilmoqda yoki nega bo'lmadi."""
+    cp = ctx.crm_pusher
+    miss = cp.missing(acc)
+    if not miss or ctx.crm is None or not ctx.db.get("crm_bot"):
+        return ""
+    sync_start(ctx, acc, r.lang)
+    st = SYNC.get(acc) or {}
+    if st.get("busy"):
+        return r.L(f"⏳ {len(miss)} ta Push sizning CRM'ingizga ko'chirilmoqda («{PUSH_FOLDER}» papkasi)…",
+                   f"⏳ {len(miss)} Пуш(а) копируются в вашу CRM (папка «{PUSH_FOLDER}»)…")
+    if st.get("bad"):
+        return (r.L(f"⚠️ {len(miss)} ta Push sizning CRM'ingizga ko'chmadi", f"⚠️ {len(miss)} Пуш(а) не скопированы в "
+                    "вашу CRM") + (f": {st['why'].removeprefix('⚠️ ')}" if st.get("why") else "")
+                + r.L(" — ⚙️ → 🔗 CRM → 🔐 Kirishni tekshirish; keyin o'zi qayta uradi.",
+                      " — ⚙️ → 🔗 CRM → 🔐 Проверить вход; потом бот повторит сам."))
+    return r.L(f"⏳ {len(miss)} ta Push sizning CRM'ingizga ko'chiriladi…", f"⏳ {len(miss)} Пуш(а) будут скопированы "
+               "в вашу CRM…")
+
+
 @on_input("xnew", "full")
 async def new_got(ctx, r: Req):
     p = await _take(ctx, r)
@@ -1281,10 +1410,21 @@ async def new_title(ctx, r: Req):
             await ctx.bot.send_message(chat, L(f"✅ №{pid} «{name}» CRM'ga qo'shildi («{PUSH_FOLDER}» papkasi) — ⛓ "
                                                "zanjirning oxiriga.", f"✅ №{pid} «{name}» добавлен в CRM (папка "
                                                f"«{PUSH_FOLDER}») — в конец ⛓ цепочки."))
-            return
-        await ctx.bot.send_message(chat, L(f"✅ №{pid} «{name}» CRM'ga qo'shildi («{PUSH_FOLDER}» papkasi). Bu endi "
-                                           "hozirgi Push.", f"✅ №{pid} «{name}» добавлен в CRM (папка «{PUSH_FOLDER}»). "
-                                           "Теперь это текущий Пуш."))
+        else:
+            await ctx.bot.send_message(chat, L(f"✅ №{pid} «{name}» CRM'ga qo'shildi («{PUSH_FOLDER}» papkasi). Bu endi "
+                                               "hozirgi Push.", f"✅ №{pid} «{name}» добавлен в CRM (папка "
+                                               f"«{PUSH_FOLDER}»). Теперь это текущий Пуш."))
+        others = [a for a in cp.accounts() if a != acc and ctx.crm.client_of(a) is not None]
+        bad = []
+        for other in others:                               # 📚 umumiy ro'yxat — sheriklarning CRM'iga ham
+            st = await sync_pushes(ctx, other, lang)
+            if not cp.tpl(pid, other):
+                bad.append(st["why"] or L("hali ko'chirilmoqda", "ещё копируется"))
+        if others:
+            await ctx.bot.send_message(chat, L("👥 Sherik CRM'iga ham ✅", "👥 В CRM партнёра тоже ✅") if not bad else
+                                       "⚠️ " + L("👥 Sherik CRM'iga ko'chmadi: ", "👥 В CRM партнёра не скопирован: ")
+                                       + bad[0].removeprefix("⚠️ ") + L(" — bot keyinroq o'zi qayta uradi.",
+                                                                        " — бот повторит позже сам."))
     ui.bg(job())
     r.args = []
     out = await home(ctx, r)
@@ -1357,7 +1497,10 @@ async def library(ctx, r: Req):
 # ───────────────────────── 🧾 natija
 @screen("xh", "full")
 async def history(ctx, r: Req):
-    rows = ctx.db.all("SELECT * FROM crm_runs ORDER BY id DESC LIMIT 10")
+    cp = ctx.crm_pusher
+    acc = cp.account()
+    rows = ctx.db.all("SELECT * FROM crm_runs WHERE acc_id=? OR (acc_id IS NULL AND ?) ORDER BY id DESC LIMIT 10",
+                      (acc, 1 if acc == cp.shared() else 0))
     lines = [_run_line(ctx, r, x) for x in rows] or [r.L("Hali Push bo'lmagan.", "Пуша ещё не было.")]
     return ui.join(title("🧾", r.L("PUSH NATIJASI", "РЕЗУЛЬТАТ ПУША")), "", card(["\n\n".join(lines)])), kb(nav(r, "u"))
 

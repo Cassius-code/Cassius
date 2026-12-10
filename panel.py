@@ -85,9 +85,10 @@ async def _admin_joined(ctx, user, lv: str) -> None:
 
 
 def make_req(ctx, uid: int, chat_id: int, data: str = "", text: str = "", message=None) -> Req:
-    from .context import LANG
+    from .context import ACTOR, LANG
     lang = ctx.lang(uid)
     LANG.set(lang)                  # shu so'rov davomida chiqadigan hamma matn (savollar ham) — shu admin tilida
+    ACTOR.set(uid)                  # CRM — shu sherikning o'z akkaunti bilan (fondagi ishlar ham shu kontekstda)
     level = level_of(ctx, uid)
     # 🤝 Artur (hamkor yozuviga Telegram akkaunti bog'langan admin) — egasining xodim sifatidagi kassa va zp sini ham
     # ko'radi (egasi, 2026-11-11: «Arturga hammasi, hatto mening zp im ham ko'rinsin — men ham u yerda xodimman»)
@@ -262,6 +263,8 @@ async def refresh_panels(ctx, note: str = "") -> None:
         if not level:
             continue
         req = Req(uid=chat, chat_id=chat, level=level, lang=ctx.lang(chat))
+        from .context import ACTOR
+        tok = ACTOR.set(chat)                              # menyudagi Push/Avto-dojim — shu sherikning akkaunti
         try:
             if ctx.notifier.locked(chat):                  # 🔒 qulflangan — panel emas, «Бот сейчас не работает.»
                 from .lock import DECOY
@@ -273,6 +276,8 @@ async def refresh_panels(ctx, note: str = "") -> None:
                 await ui.toast(ctx.bot, chat, note, 30)
         except Exception as exc:
             log.info("Panel yangilanmadi %s: %s", chat, exc)
+        finally:
+            ACTOR.reset(tok)
 
 
 def _admin_commands(ctx, uid: int) -> list:
