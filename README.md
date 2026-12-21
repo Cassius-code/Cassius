@@ -549,6 +549,10 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
    knopka bosib»). Birinchi tugma — **🧊 Javob bermaganlar (3+ Push)** (egasi: «javob bermaganlarga ham alohida Push
    qilinadi»): oxirgi 3 ta (⚙️ da o'zgartiriladi) Push'ga javob yozmagan lidlar. Belgilanmasa — ularga Push ketmaydi
    (akkaunt spamdek ko'rinmasin); belgilansa — Push faqat ularga ketadi (boshqa video/matn bilan alohida Push).
+   Ikkinchi tugma — **📭 Bugun Push olib javob bermaganlar** (egasi, 2026-12-21): bugun Push olgan va undan keyin chatda
+   hech kim yozmagan lidlar; belgilansa — Push faqat ularga, 🗓 davr, 🔁 takror va 🧊 hisobga olinmaydi (FD, bugungi yangi,
+   javob kutayotgan va shu Push'ni olganlar — baribir yo'q). 🧊 va 📭 — bittasi (birini belgilasangiz, ikkinchisi olinadi).
+   Kartada «📭 Faqat bugun Push olib…» va o'tkazilganlar: «Push'dan keyin yozishgan», «bugun Push olmagan».
 3. **➕ Yangi Push** — botga 🎤 ovozli, ⭕ кружок, 🎬 video, 🖼 rasm, fayl (20 MB gacha — Telegram bot shundan kattasini
    yuklab bermaydi) yoki matn yuboriladi yoki pereslat qilinadi. **Nomni bot o'zi beradi** — «Push №N · kun.oy»
    (egasi: «har doim pushga bot o'zi nom bersin»). Bot uni CRM'dagi **alohida «PUSH» papkasiga** shablon qilib qo'shadi
@@ -559,7 +563,11 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
      ketsin»). Matnda ikki usul (ikkalasi birga ham bo'ladi):
      - `{Assalomu alaykum|Salom|Hayrli kun}! {Narxlar tushdi|Chegirma boshlandi}` — bot bo'laklardan turli matnlar yig'adi
        (3×2 = 6 xil); ichma-ich `{…{a|b}…}` ham bo'ladi; `|` siz `{…}` — oddiy matn;
-     - tayyor matnlar alohida qatordagi `---` bilan ajratiladi.
+     - tayyor matnlar alohida qatordagi `---` bilan ajratiladi — iPhone o'zi qiladigan `—-`, `—`, `--` ham bo'ladi
+       (egasi, 2026-12-21: iPhone «---» ni «—-» qilgan, 10 ta matn bitta bo'lib 3 ta lidga ketgan);
+     - yoki raqamlab: `1) Xayrli kech` / `2) Assalomu alaykum` / `3) Salom` (`1.` ham). Faqat matn «1» bilan boshlansa
+       va raqamlar 1, 2, 3… tartibida bo'lsa — oddiy matn ichidagi ro'yxat («Bizda: 1) … 2) …») bo'linmaydi.
+     Qo'shilgach xabarda doim ko'rinadi: «🎲 N xil matn» + misollar yoki «✏️ Bitta matn — hamma lidga bir xil ketadi».
      Bot ortiqcha bo'shliqlarni, tinish belgisi oldidagi bo'shliqni, gap boshidagi kichik harfni tuzatadi; bir xillarini
      tashlaydi; ko'pi bilan 20 xil. Hammasi o'sha bitta Push № ichida variant bo'lib CRM'ga qo'shiladi («Push №N · kun.oy ·
      1/5» …) — **har lidga tasodifiy biri** ketadi. Bitta lid bitta Push № dan faqat bitta variant oladi, ⛓ zanjir

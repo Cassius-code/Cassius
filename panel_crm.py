@@ -18,7 +18,7 @@ from . import people as P
 from . import variants as V
 from . import ui
 from .crm import BIN_MAX, LIST_MAX, NO_PIN, PUSH_FOLDER, CrmError, NoChats, catalog_sections
-from .crm_push import COLD, REPEAT_MAX
+from .crm_push import COLD, MARKS, NOREPLY, REPEAT_MAX
 from .timeutil import parse_date, parse_minutes, parse_number
 from .ui import Req, card, h, kb, nav, on_input, screen, title
 
@@ -224,11 +224,16 @@ def _cold_label(ctx, r: Req) -> str:
     return r.L(f"🧊 Javob bermaganlar ({n}+ Push)", f"🧊 Не ответили ({n}+ Пушей)")
 
 
+def _noreply_label(r: Req) -> str:
+    return r.L("📭 Bugun Push olib javob bermaganlar", "📭 Получили Пуш сегодня и не ответили")
+
+
 def _statuses_text(ctx, r: Req) -> str:
     sel = ctx.crm_pusher.statuses()
-    out = [h(v) for k, v in sel.items() if k != COLD]
-    if COLD in sel:
-        out.insert(0, _cold_label(ctx, r) + (r.L(" — faqat ular", " — только им") if not out else ""))
+    out = [h(v) for k, v in sel.items() if k not in MARKS]
+    for mark, label in ((NOREPLY, _noreply_label(r)), (COLD, _cold_label(ctx, r))):
+        if mark in sel:
+            out.insert(0, label + (r.L(" — faqat ular", " — только им") if not out else ""))
     return ", ".join(out) if out else r.L("hammasi", "все")
 
 
@@ -490,6 +495,8 @@ async def start(ctx, r: Req):
                (r.L("javob berib turgan (🧊 emas)", "отвечают (не 🧊)"), s["warm"]),
                (r.L(f"{_repeat_text(r, repeat)} ichida Push olgan", f"получали Пуш за {_repeat_text(r, repeat)}"),
                 s["repeated"]),
+               (r.L("Push'dan keyin yozishgan", "писали после Пуша"), s.get("replied", 0)),
+               (r.L("bugun Push olmagan", "сегодня Пуш не получали"), s.get("unpushed", 0)),
                (r.L("hozir gaplashayotgan", "сейчас в переписке"), s["busy"]),
                (r.L("bugun gaplashgan", "сегодня общались"), s["today"])]
     sk = ", ".join(f"{a} — {b}" for a, b in skipped if b)
@@ -509,6 +516,9 @@ async def start(ctx, r: Req):
         info.append("⛓ " + ", ".join(f"№{k} — <b>{v}</b>" for k, v in aud["by_push"].items()))
     if cp.cold_mode():
         info.append(r.L(f"🧊 Faqat {cold_n}+ Push'ga javob bermaganlarga.", f"🧊 Только тем, кто не ответил на {cold_n}+ Пушей."))
+    if NOREPLY in cp.statuses():
+        info.append(r.L("📭 Faqat bugun Push olib, keyin javob yozmaganlarga.",
+                        "📭 Только тем, кто получил Пуш сегодня и не ответил."))
     if aud["pool"] > n:
         info.append(r.L(f"Mos keladi: {aud['pool']} ta, bir martada — {n} ta (🔢 Soni — ⚙️ Push sozlamalarida; "
                         "qolgani keyingi safar).",
@@ -535,7 +545,8 @@ async def start(ctx, r: Req):
 def _empty_hint(ctx, r: Req, s: dict, repeat: int) -> list[str]:
     """«Hozir yuboriladigan lid yo'q» bo'lganda — asosiy sabab va nima qilish kerak (bitta-ikki qator)."""
     cur = ctx.crm_pusher.current()
-    top = max(("got_before", "repeated", "window", "new", "waiting", "done", "cold", "warm", "today", "busy"),
+    top = max(("got_before", "repeated", "window", "new", "waiting", "done", "cold", "warm", "today", "busy",
+               "replied", "unpushed"),
               key=lambda k: s.get(k, 0))
     if not s.get(top):
         return []
@@ -558,6 +569,12 @@ def _empty_hint(ctx, r: Req, s: dict, repeat: int) -> list[str]:
                     "💡 Все прошли ⛓ цепочку — добавьте «➕ Новый Пуш»."),
         "cold": r.L("💡 Ko'pchiligi 🧊 javob bermaganlar — ularga 🏷 Statuslar → «🧊 Javob bermaganlar» bilan yuboring.",
                     "💡 Большинство — 🧊 без ответа: им — 🏷 Статусы → «🧊 Без ответа»."),
+        "replied": r.L("💡 Bugun Push olganlarning ko'pi javob yozgan — 📭 ularga ketmaydi.",
+                       "💡 Большинство получивших Пуш сегодня ответили — 📭 им не уходит."),
+        "unpushed": r.L("💡 Bu lidlarning ko'pi bugun Push olmagan — 📭 faqat bugun Push olganlarga ketadi. Hammaga "
+                        "yuborish uchun 🏷 Statuslar'da 📭 ni olib tashlang.",
+                        "💡 Большинство этих лидов сегодня Пуш не получали — 📭 только для получивших. Чтобы "
+                        "отправить всем, снимите 📭 в 🏷 Статусах."),
     }
     tip = tips.get(top)
     return ["", tip] if tip else []
@@ -618,9 +635,11 @@ async def statuses(ctx, r: Req):
         sel = {}
         cp.set_statuses(sel)
         ui.view(r, "xst")
-    elif a and a[0] == "cold":                         # 🧊 javob bermaganlarga alohida Push
-        if sel.pop(COLD, None) is None:
-            sel = {COLD: "🧊", **sel}
+    elif a and a[0] in ("cold", "nr"):                 # 🧊 / 📭 — bittasi (ikkalasi birga — chalkash)
+        mark, other, icon = (COLD, NOREPLY, "🧊") if a[0] == "cold" else (NOREPLY, COLD, "📭")
+        if sel.pop(mark, None) is None:
+            sel.pop(other, None)
+            sel = {mark: icon, **sel}
         cp.set_statuses(sel)
         ui.view(r, "xst")
     elif len(a) >= 2 and a[0] == "t" and opts is not None and a[1].isdigit() and int(a[1]) < len(opts):
@@ -640,7 +659,7 @@ async def statuses(ctx, r: Req):
             note = "⚠️ " + (h(exc) if isinstance(exc, CrmError) else r.L("CRM javob bermadi", "CRM не ответил"))
         finally:
             NO_PIN.reset(tok)
-        opts += [(v, label) for v, label in sel.items() if v != COLD and all(v != x for x, _l in opts)]
+        opts += [(v, label) for v, label in sel.items() if v not in MARKS and all(v != x for x, _l in opts)]
         STAT[r.uid] = opts
     n = cp.cold_after()
     lines = [r.L("Push faqat belgilangan (✅) statusdagi lidlarga ketadi. Hech biri belgilanmasa — hammasiga.",
@@ -649,13 +668,18 @@ async def statuses(ctx, r: Req):
                  "🧊 ni belgilasangiz — Push faqat ularga ketadi (alohida Push).",
                  f"🧊 Не ответили — лиды, не ответившие на {n} Пуша подряд. Обычный Пуш им не уходит; отметите 🧊 — "
                  "Пуш уйдёт только им (отдельный Пуш)."),
+             r.L("📭 Bugun Push olib javob bermaganlar — bugun Push olgan va undan keyin chatda hech kim yozmagan "
+                 "lidlar. Belgilasangiz — Push faqat ularga ketadi; 🗓 davr, 🔁 takror va 🧊 hisobga olinmaydi.",
+                 "📭 Получили Пуш сегодня и не ответили — лиды, получившие Пуш сегодня, после которого в чате никто "
+                 "не писал. Отметите — Пуш уйдёт только им; 🗓 период, 🔁 повтор и 🧊 не учитываются."),
              f"{r.L('Hozir', 'Сейчас')}: <b>{_statuses_text(ctx, r)}</b>"]
     if note:
         lines += [note, r.L(*CRM_FIX)]
     elif not opts:
         lines.append(r.L("CRM'da status topilmadi.", "В CRM статусы не найдены."))
     btn = [(("✅ " if v in sel else "⚪ ") + label[:28], f"xst:t:{i}") for i, (v, label) in enumerate(opts)]
-    rows = [[(("✅ " if COLD in sel else "⚪ ") + _cold_label(ctx, r), "xst:cold")]] + ui.grid(btn, 2)
+    rows = [[(("✅ " if COLD in sel else "⚪ ") + _cold_label(ctx, r), "xst:cold")],
+            [(("✅ " if NOREPLY in sel else "⚪ ") + _noreply_label(r), "xst:nr")]] + ui.grid(btn, 2)
     if sel:
         rows.append([(r.L("♻️ Hammasiga (belgilarni olib tashlash)", "♻️ Всем (снять отметки)"), "xst:c")])
     if note:
@@ -1165,8 +1189,10 @@ async def new_ask(ctx, r: Req):
             "ulardan turli matnlar yig'adi (3 × 2 = 6 xil);",
             "• части: <code>{Здравствуйте|Добрый день}! {Цены снижены|Началась скидка}</code> — бот соберёт из них "
             "разные тексты (2 × 2 = 4);"),
-        r.L("• tayyor matnlar: har birini alohida qatordagi <code>---</code> bilan ajrating.",
-            "• готовые тексты: разделите их строкой <code>---</code>."),
+        r.L("• tayyor matnlar: har birini alohida qatordagi <code>---</code> bilan ajrating yoki raqamlang: "
+            "<code>1) Xayrli kech</code>, <code>2) Assalomu alaykum</code>, <code>3) Salom</code>.",
+            "• готовые тексты: разделите их строкой <code>---</code> или пронумеруйте: "
+            "<code>1) Добрый вечер</code>, <code>2) Здравствуйте</code>, <code>3) Привет</code>."),
         r.L(f"Har lidga variantlardan biri tasodifiy ketadi (eng ko'pi {V.MAX} xil). Bot matnni o'zi o'ylab topmaydi — "
             "faqat siz yozgan bo'laklardan yig'adi va tartibga keltiradi. Media ostidagi yozuvda ham ishlaydi.",
             f"Каждому лиду уходит случайный вариант (до {V.MAX}). Бот текст не сочиняет — только собирает из ваших "
@@ -1443,6 +1469,10 @@ async def _create(ctx, r: Req, p: dict, raw: str):
             if made < len(texts):
                 msg.append("⚠️ " + L(f"{len(texts) - made} tasi qo'shilmadi: ", f"{len(texts) - made} не добавлены: ")
                            + why.removeprefix("⚠️ "))
+        elif texts[0]:                                     # bitta matn — ko'rinib tursin (egasi, 2026-12-21: 10 ta
+            if "\n" in texts[0]:                          # matn bitta bo'lib ketgan, 3 ta lidga shunday jo'natilgan)
+                keep = KEEP_NOTE
+            msg.append(L("✏️ Bitta matn — hamma lidga bir xil ketadi.", "✏️ Один текст — всем лидам одинаковый."))
         others = [a for a in cp.accounts() if a != acc and ctx.crm.client_of(a) is not None]
         bad = []
         for other in others:                               # 📚 umumiy ro'yxat — sheriklarning CRM'iga ham

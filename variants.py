@@ -6,6 +6,8 @@ Ikki usul, bittasida ikkalasi ham bo'lishi mumkin:
   (3 × 2 = 6 xil). Ichma-ich ham bo'ladi: ``{Salom{!|,} do'stim|Assalomu alaykum}``; bo'sh tanlov — ``{|hurmatli }``.
 * Tayyor matnlar alohida qatordagi ``---`` bilan ajratiladi — har biri bitta variant (ichida ``{…|…}`` ham bo'lishi
   mumkin).
+* Yoki raqamlab: ``1) Xayrli kech`` / ``2) Assalomu alaykum`` / ``3) Salom`` (``1.`` ham bo'ladi). Faqat matn «1» bilan
+  boshlansa va raqamlar 1, 2, 3… tartibida kelsa — oddiy matn ichidagi ro'yxat («Bizda: 1) … 2) …») bo'linmaydi.
 
 Bot matnni o'zi o'ylab topmaydi — faqat siz yozgan bo'laklarni yig'adi. Yig'ilgan matn tartibga keltiriladi: ortiqcha
 bo'shliq, tinish belgisi oldidagi bo'shliq olib tashlanadi, gap bosh harf bilan boshlanadi. Takrorlar yo'q, eng ko'pi
@@ -18,7 +20,36 @@ import re
 
 MAX = 20                       # bitta Push'ga eng ko'pi shuncha variant (har biri CRM'da alohida shablon)
 ENUM_MAX = 5000                # shundan kam bo'lsa — hammasi sanab chiqiladi, ko'p bo'lsa — tasodifiy yig'iladi
-SEP = re.compile(r"(?m)^[ \t]*-{3,}[ \t]*$")
+# Alohida qatordagi chiziqlar: «---», «--» va iPhone o'zi almashtirgani «—-», «—», «–» ham (egasi, 2026-12-21: «10 ta
+# Push yozdim — qanday yuborsam shunday jo'natibdi»: iPhone «---» ni «—-» qilgan, bot ajratmagan edi).
+SEP = re.compile(r"(?m)^[^\S\n]*(?:[-\u2010\u2011\u2012\u2013\u2014\u2015\u2212]{2,}|[\u2012\u2013\u2014\u2015])[^\S\n]*$")
+
+
+# Raqamli ro'yxat: «1) …», «1 )», «1. …» (egasi, 2026-12-21: «1) xayrli kech 2) Assalomu alaykum 3) salom — bunaqasini
+# ham tanib olishi kerak»). «1.5 mln» — raqam, ro'yxat emas.
+NUM = re.compile(r"(?m)^[^\S\n]*(\d{1,2})[^\S\n]*(?:\)|\.(?!\d))[^\S\n]*")
+
+
+def _numbered(text: str) -> list[str] | None:
+    """Matn «1)» bilan boshlanib, 1, 2, 3… tartibida raqamlangan bo'lsa — bandlar; aks holda None."""
+    ms = list(NUM.finditer(text))
+    if len(ms) < 2 or ms[0].group(1) != "1" or text[:ms[0].start()].strip():
+        return None
+    seq, want = [], 1
+    for m in ms:
+        if int(m.group(1)) == want:            # tartibdan tashqari raqam — o'sha band matnining bir qismi
+            seq.append(m)
+            want += 1
+    if len(seq) < 2:
+        return None
+    ends = [m.start() for m in seq[1:]] + [len(text)]
+    return [text[m.end():e].strip() for m, e in zip(seq, ends)]
+
+
+def _parts(text: str) -> list[str]:
+    """Tayyor matnlar: raqamli ro'yxat bandlari yoki «---» bilan ajratilgan qismlar."""
+    items = _numbered(text)
+    return items if items is not None else SEP.split(text)
 
 
 # ------------------------------------------------------------ {a|b} ni o'qish: matn → daraxt
@@ -106,7 +137,8 @@ def tidy(t: str) -> str:
 
 # ------------------------------------------------------------ asosiy
 def has_variants(text: str) -> bool:
-    return bool(SEP.search(text or "")) or _count(_parse(text or "")[0]) > 1
+    return bool(SEP.search(text or "")) or _numbered((text or "").strip()) is not None \
+        or _count(_parse(text or "")[0]) > 1
 
 
 def build(text: str, limit: int = MAX, rnd: random.Random | None = None) -> list[str]:
@@ -117,7 +149,7 @@ def build(text: str, limit: int = MAX, rnd: random.Random | None = None) -> list
     if not has_variants(text):
         return [text] if text else []
     pools = []
-    for part in SEP.split(text):
+    for part in _parts(text):
         part = part.strip()
         if not part:
             continue
@@ -155,4 +187,4 @@ def total(text: str) -> int:
     text = (text or "").strip()
     if not has_variants(text):
         return 1 if text else 0
-    return sum(min(_count(_parse(p.strip())[0]), ENUM_MAX + 1) for p in SEP.split(text) if p.strip())
+    return sum(min(_count(_parse(p.strip())[0]), ENUM_MAX + 1) for p in _parts(text) if p.strip())
