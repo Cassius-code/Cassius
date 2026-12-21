@@ -223,18 +223,23 @@ def _chain_text(ctx, r: Req) -> str:
 
 
 def _period_text(ctx, r: Req) -> str:
-    from .panel_push import period_text
-    return period_text(ctx, r)
+    from .panel_push import dstr
+    db = ctx.crm_pusher.prefs                      # har sherikning o'z sozlamasi
+    a, b = db.get("push_range_from"), db.get("push_range_to")
+    if a or b:
+        return f"{dstr(a) if a else '…'} – {dstr(b) if b else r.L('bugun', 'сегодня')}"
+    days = db.get_int("push_days")
+    return r.L(f"oxirgi {days} kun", f"последние {days} дн.") if days > 0 else r.L("hammasi (bazadan)", "все (с базы)")
 
 
 def _drip_text(ctx, r: Req) -> str:
-    n, m = ctx.pusher.drip()
+    n, m = ctx.crm_pusher.pb.drip()
     return r.L(f"{m} daqiqada {n} tadan", f"по {n} каждые {m} мин") if n else r.L("o'chiq (hammasi birdan)",
                                                                                   "выкл (всё сразу)")
 
 
 def _speed_text(ctx, r: Req) -> str:
-    sp = ctx.db.get("push_speed")
+    sp = ctx.crm_pusher.prefs.get("push_speed")
     return (SPEED_RU if r.lang == "ru" else SPEED_UZ).get(sp, sp)
 
 
@@ -333,7 +338,7 @@ async def home(ctx, r: Req):
              f"🗓 {r.L('Davr', 'Период')} — {_period_text(ctx, r)} · "
              + r.L("FD'dagi va bugun kelgan yangi lidlarga — yo'q", "лидам в FD и новым за сегодня — нет"),
              f"🔢 {r.L('Bir martada', 'За раз')} — <b>{n or r.L('hammasiga', 'всем')}</b> · ⚡ {_speed_text(ctx, r)}"
-             + (f" · ⏱ {_drip_text(ctx, r)}" if ctx.pusher.drip()[0] else ""),
+             + (f" · ⏱ {_drip_text(ctx, r)}" if ctx.crm_pusher.pb.drip()[0] else ""),
              f"📲 {_acc_line(ctx, r)}"]
     need = _ready(ctx, r)                                  # CRM ulanmagan — «🔗 CRM» tugmasi shu yerda ham
     if need and not db.get("crm_bot"):
@@ -391,7 +396,7 @@ def _run_line(ctx, r: Req, row) -> str:
 
 # ───────────────────────── ▶️ yuborish: avval kimga ketishi ko'rsatiladi (eski Push'dagidek), keyin ✅ Boshlash
 def _rule(ctx, r: Req, slot: str) -> str:
-    idle = ctx.db.get_int("push_idle_minutes")
+    idle = ctx.crm_pusher.prefs.get_int("push_idle_minutes")
     parts = [r.L("Bugun gaplashmaganlarga.", "Тем, с кем сегодня не общались.") if slot == "morning" else "",
              r.L("Tartib: oxirgi yozishmasi eng yangisidan eskisiga.", "Порядок: от самой свежей переписки к старым."),
              r.L(f"Oxirgi {idle} daqiqada gaplashganlarga (lid yoki xodim yozgan) yuborilmaydi — yuborish paytida ham "
@@ -440,7 +445,7 @@ async def start(ctx, r: Req):
     steps = [f"{i + 1}) {a} — <b>{b}</b>" for i, (a, b) in enumerate(
         [(r.L("bugun", "сегодня"), g["today"]), (r.L("kecha", "вчера"), g["yesterday"]),
          (r.L("shu hafta", "на этой неделе"), g["week"]), (r.L("eskiroq", "раньше"), g["older"])]) if b]
-    repeat = max(MIN_REPEAT, ctx.db.get_int("push_repeat_minutes"))
+    repeat = max(MIN_REPEAT, ctx.crm_pusher.prefs.get_int("push_repeat_minutes"))
     cold_n = cp.cold_after()
     skipped = [(r.L("chatni o'chirgan / bloklagan", "удалили чат / заблокировали"), s.get("gone", 0)),
                (r.L("CRM kecha-bugun yubormagan", "CRM не отправил за сутки"), s.get("refused", 0)),
@@ -477,7 +482,7 @@ async def start(ctx, r: Req):
                         "qolgani keyingi safar).",
                         f"Подходит: {aud['pool']}, за раз — {n} (🔢 Количество — в ⚙️ настройках Пуша; остальные "
                         "в следующий раз)."))
-    dn, dm = ctx.pusher.drip()
+    dn, dm = ctx.crm_pusher.pb.drip()
     if n and dn:
         info.append(r.L(f"⏱ Bo'lib: {dm} daqiqada {dn} tadan", f"⏱ Частями: по {dn} каждые {dm} мин"))
     if sk:
@@ -614,7 +619,7 @@ SET_ASK = {
 
 @screen("xo", "full")
 async def settings(ctx, r: Req):
-    db = ctx.db
+    db = ctx.crm_pusher.prefs                      # har sherikning o'z sozlamalari (egasi, 2026-12-21)
     a = r.args
     if a and a[0] == "speed":
         order = ["slow", "normal", "fast"]
@@ -656,7 +661,7 @@ async def settings(ctx, r: Req):
 
 @on_input("xset", "full")
 async def setting_in(ctx, r: Req, key: str):
-    db, text = ctx.db, (r.text or "").strip()
+    db, text = ctx.crm_pusher.prefs, (r.text or "").strip()
     if key == "push_limit":
         v = parse_number(text)
         if v is None or not 0 <= v <= 5000:
@@ -696,7 +701,7 @@ async def setting_in(ctx, r: Req, key: str):
 @screen("xod", "full")
 async def drip(ctx, r: Req):
     """⏱ Bo'lib yuborish: N ta, keyin tanaffus (eski Push'dagi sozlamaning o'zi)."""
-    db = ctx.db
+    db = ctx.crm_pusher.prefs
     if r.args and r.args[0] in {k or "0" for k, _u, _r in DRIPS}:
         db.set("push_drip", "" if r.args[0] == "0" else r.args[0])
         ui.view(r, "xod")
@@ -711,7 +716,7 @@ async def drip(ctx, r: Req):
 @screen("xop", "full")
 async def period(ctx, r: Req):
     """🗓 Davr: Push faqat shu davrda yozishgan lidlarga (eski Push'dagi sozlamaning o'zi)."""
-    db = ctx.db
+    db = ctx.crm_pusher.prefs
     if r.args and r.args[0] in {k for k, _u, _r in PERIODS}:
         db.set("push_range_from", "")
         db.set("push_range_to", "")

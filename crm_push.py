@@ -31,6 +31,7 @@ qachon yozganiga qarab»; «lid statuslarini o'zim tanlayman»; «bitta akkaunt 
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 import random
@@ -56,10 +57,65 @@ DEAD_DAYS = 1                  # davom; o'sha chat shuncha kun o'tkaziladi (har 
 DEAD_STOP = 20                 # shuncha chat ketma-ket rad etilsa — baribir to'xtaydi (CRM'da umumiy muammo)
 
 
+# Har sherikning o'z ⚙️ Push sozlamalari (egasi, 2026-12-21: «sherik o'zi 15 ta belgilasa menda ham 15 ta bo'lib qolyapti
+# — bular aralashmasin, mening tanlovim bilan uniki farq qilsin»). Asosiy egasi — oddiy kalitlar, sherik — «kalit:uid»
+# (birinchi marta — o'sha paytdagi umumiy qiymatdan nusxa). 📚 Push ro'yxatining o'zi — umumiy.
+OWN_KEYS = frozenset(("push_limit", "push_speed", "push_drip", "push_idle_minutes", "push_repeat_minutes", "push_days",
+                      "push_range_from", "push_range_to", "crm_chain", "crm_cold_after", "crm_statuses", "crm_push_cur"))
+
+
+class Prefs:
+    """Baza — lekin OWN_KEYS sozlamalari botni ishlatayotgan sherikniki (who() -> uid; None — oddiy kalit)."""
+
+    def __init__(self, db, who):
+        self._db, self._who, self._made = db, who, set()
+
+    def key(self, k: str) -> str:
+        uid = self._who() if k in OWN_KEYS else None
+        if uid is None:
+            return k
+        own = f"{k}:{uid}"
+        if own not in self._made:
+            if self._db.one("SELECT 1 FROM settings WHERE key=?", (own,)) is None:
+                self._db.set(own, self._db.get(k))
+            self._made.add(own)
+        return own
+
+    def get(self, k: str) -> str:
+        return self._db.get(self.key(k))
+
+    def get_int(self, k: str, default: int = 0) -> int:
+        return self._db.get_int(self.key(k), default)
+
+    def set(self, k: str, value) -> None:
+        self._db.set(self.key(k), value)
+
+    def flag(self, k: str) -> bool:
+        return self._db.flag(self.key(k))
+
+    def __getattr__(self, name):
+        return getattr(self._db, name)
+
+
+class _Own:
+    """push.Pusher'ning davr / tezlik / bo'lib yuborish hisoblari — shu sherikning sozlamalari bilan."""
+
+    def __init__(self, base, prefs):
+        self._b, self.db = base, prefs
+
+    def __getattr__(self, name):
+        f = getattr(type(self._b), name, None)
+        if inspect.isfunction(f):
+            return f.__get__(self)
+        return getattr(self._b, name)
+
+
 class CrmPusher:
     def __init__(self, db, tz, notifier, hub, base, sleep=asyncio.sleep, clock=time.time):
         self.db, self.tz, self.notifier, self.hub = db, tz, notifier, hub
         self.base = base                                  # push.Pusher — tezlik, bo'lib yuborish, davr sozlamalari
+        self.prefs = Prefs(db, self._pref_uid)            # ⚙️ sozlamalar — har sherikniki
+        self.pb = _Own(base, self.prefs)
         self._sleep, self.clock = sleep, clock
         self._runs: dict[int, dict] = {}                  # akkaunt -> {"stop", "progress"} — ketayotgan Push'lar
         self.last: dict | None = None
@@ -100,13 +156,17 @@ class CrmPusher:
     def get(self, pid: int):
         return self.db.one("SELECT * FROM crm_pushes WHERE id=?", (pid,))
 
+    def _pref_uid(self) -> int | None:
+        uid = ACTOR.get()
+        return uid if uid is not None and uid != self.primary() else None
+
     def current(self):
-        pid = self.db.get_int("crm_push_cur")
+        pid = self.prefs.get_int("crm_push_cur")
         row = self.get(pid) if pid else None
         return row if row is not None and not row["archived"] else None
 
     def set_current(self, pid: int) -> None:
-        self.db.set("crm_push_cur", pid)
+        self.prefs.set("crm_push_cur", pid)
 
     def create(self, title: str, kind: str, has_text: bool) -> int:
         """title bazaga yozilmaydi (egasi, 2026-12-09: «server nomini ko'rmasin») — nomi CRM'da, Push shablonining nomi."""
@@ -116,8 +176,8 @@ class CrmPusher:
 
     def archive(self, pid: int) -> None:
         self.db.run("UPDATE crm_pushes SET archived=1 WHERE id=?", (pid,))
-        if self.db.get_int("crm_push_cur") == pid:
-            self.db.set("crm_push_cur", 0)
+        if self.prefs.get_int("crm_push_cur") == pid:
+            self.prefs.set("crm_push_cur", 0)
 
     def set_tpl(self, pid: int, acc_id: int, tid: str) -> None:
         self.db.run("INSERT OR REPLACE INTO crm_push_tpl(push_id, acc_id, tid) VALUES(?,?,?)", (pid, acc_id, tid))
@@ -249,30 +309,30 @@ class CrmPusher:
     def statuses(self) -> dict[str, str]:
         """🏷 Belgilangan lid statuslari {qiymat: nomi}; bo'sh — hamma lidlar."""
         try:
-            d = json.loads(self.db.get("crm_statuses") or "{}")
+            d = json.loads(self.prefs.get("crm_statuses") or "{}")
         except ValueError:
             return {}
         return {str(k): str(v) for k, v in d.items()} if isinstance(d, dict) else {}
 
     def set_statuses(self, d: dict[str, str]) -> None:
-        self.db.set("crm_statuses", json.dumps(d, ensure_ascii=False))
+        self.prefs.set("crm_statuses", json.dumps(d, ensure_ascii=False))
 
     def cold_mode(self) -> bool:
         """🏷 da «🧊 Javob bermaganlar» tanlangan — Push faqat ularga."""
         return COLD in self.statuses()
 
     def cold_after(self) -> int:
-        return max(1, self.db.get_int("crm_cold_after", 3))
+        return max(1, self.prefs.get_int("crm_cold_after", 3))
 
     def chain_on(self) -> bool:
-        return self.db.get("crm_chain") != "0"
+        return self.prefs.get("crm_chain") != "0"
 
     def chain(self, acc_id: int) -> list:
         """⛓ zanjir: 📚 ro'yxatdagi Push'lar raqam tartibida (shu akkauntda CRM shabloni borlari)."""
         return [p for p in self.pushes()[::-1] if self.tpl(p["id"], acc_id)]
 
     def limit(self) -> int:
-        return max(0, self.db.get_int("push_limit"))
+        return max(0, self.prefs.get_int("push_limit"))
 
     # ------------------------------------------------------------ kimga
     async def lists(self, sess) -> tuple[list[dict], bool, list[dict]]:
@@ -407,9 +467,9 @@ class CrmPusher:
         seen = self._seen(acc_id)
         moved = self.moved(rows, last) if moved is None else moved
         chain = [p["id"] for p in self.chain(acc_id)] if self.chain_on() else None
-        lo, hi = self.base.window(now)
-        repeat = max(MIN_REPEAT, self.db.get_int("push_repeat_minutes"))
-        idle = max(0, self.db.get_int("push_idle_minutes"))
+        lo, hi = self.pb.window(now)
+        repeat = max(MIN_REPEAT, self.prefs.get_int("push_repeat_minutes"))
+        idle = max(0, self.prefs.get_int("push_idle_minutes"))
         cold_n, cold_mode = self.cold_after(), self.cold_mode()
         today = day_start(now, self.tz)
         stat = {"rows": len(rows), "waiting": 0, "fd": 0, "new": 0, "window": 0, "got_before": 0, "done": 0,
@@ -504,7 +564,7 @@ class CrmPusher:
         return bool(self.chain(acc_id)) if self.chain_on() else self.current() is not None
 
     def estimate_minutes(self, n: int) -> int:
-        return self.base.estimate_minutes(n)
+        return self.pb.estimate_minutes(n)
 
     # ------------------------------------------------------------ yuborish
     def stop(self, acc_id: int | None = None) -> None:
@@ -552,9 +612,9 @@ class CrmPusher:
             items, st["capped"] = aud["items"], aud["capped"]
             st["total"] = len(items)
             live()
-            drip_n, drip_m = self.base.drip()
-            lo, hi = self.base.delays()
-            idle = max(0, self.db.get_int("push_idle_minutes"))
+            drip_n, drip_m = self.pb.drip()
+            lo, hi = self.pb.delays()
+            idle = max(0, self.prefs.get_int("push_idle_minutes"))
             batch_start, batch_sent, errors, dead, first = self.clock(), 0, 0, 0, True
             checked, fresh = self.clock(), {}
             for chat, talk, pid in items:

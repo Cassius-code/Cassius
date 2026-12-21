@@ -484,7 +484,11 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
   («⚠️ Sizning CRM akkauntingiz tanlanmagan — ⚙️ → 🔗 CRM → 📲 Akkaunt»): boshqaning akkauntidan ketib qolmasin.
   - **📣 Push bir vaqtda** — har akkauntniki alohida ketadi (biri ikkinchisini kutmaydi); ⏹ — faqat o'zinikini
     to'xtatadi; jonli son, 🧾 natija va «Oldi» soni — har kimniki o'zi (`crm_runs.acc_id`).
-  - **📚 Push ro'yxati umumiy** — №, ⛓ zanjir, 🏷 statuslar va ⚙️ sozlamalar bitta. ➕ Yangi Push — avval o'zingizning
+  - **⚙️ Push sozlamalari — har kimniki o'zi** (egasi, 2026-12-21: «sherik o'zi 15 ta belgilasa menda ham 15 ta bo'lib
+    qolyapti — aralashmasin»): 🔢 Soni, ⚡ tezlik, ⏱ bo'lib, ⏳ jim turgan, 🔁 takror, 🗓 davr, ⛓ zanjir yoqilgan/o'chiq,
+    🧊 javobsiz, 🏷 statuslar va 📚 hozirgi Push. Asosiy egasi — oddiy kalitlar, sherik — `kalit:uid` (birinchi marta —
+    o'sha paytdagi umumiy qiymatdan nusxa). Push hisobi (davr, tezlik, bo'lib) ham o'sha sherikniki.
+  - **📚 Push ro'yxati umumiy** — № ro'yxati bitta. ➕ Yangi Push — avval o'zingizning
     CRM'ingizga, keyin sheriklarning CRM'iga ham («🔁 Ikkinchi CRM'ga ham ✅» yoki sababi). Shabloni CRM'ingizda yo'q
     Push (oldin qo'shilgan yoki sherik CRM'i keyin ulangan) — 📣 ochilganda bot o'zi ko'chiradi: sherik CRM'idagi
     nusxasidan, o'sha nom va fayl bilan («⏳ N ta Push sizning CRM'ingizga ko'chirilmoqda»; bo'lmasa — sababi, 2 daqiqadan
