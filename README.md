@@ -565,11 +565,14 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
        (3×2 = 6 xil); ichma-ich `{…{a|b}…}` ham bo'ladi; `|` siz `{…}` — oddiy matn;
      - tayyor matnlar alohida qatordagi `---` bilan ajratiladi — iPhone o'zi qiladigan `—-`, `—`, `--` ham bo'ladi
        (egasi, 2026-12-21: iPhone «---» ni «—-» qilgan, 10 ta matn bitta bo'lib 3 ta lidga ketgan);
-     - yoki raqamlab: `1) Xayrli kech` / `2) Assalomu alaykum` / `3) Salom` (`1.` ham). Faqat matn «1» bilan boshlansa
+     - yoki raqamlab: `1) Xayrli kech` / `2) Assalomu alaykum` / `3) Salom` (`1.` ham, raqam alohida qatorda, matn
+       ostida ham: `1⏎matn⏎2⏎matn`). Faqat matn «1» bilan boshlansa
        va raqamlar 1, 2, 3… tartibida bo'lsa — oddiy matn ichidagi ro'yxat («Bizda: 1) … 2) …») bo'linmaydi.
      Qo'shilgach xabarda doim ko'rinadi: «🎲 N xil matn» + misollar yoki «✏️ Bitta matn — hamma lidga bir xil ketadi».
-     Bot ortiqcha bo'shliqlarni, tinish belgisi oldidagi bo'shliqni, gap boshidagi kichik harfni tuzatadi; bir xillarini
-     tashlaydi; ko'pi bilan 20 xil. Hammasi o'sha bitta Push № ichida variant bo'lib CRM'ga qo'shiladi («Push №N · kun.oy ·
+     **Tayyor matn aynan yozilgandek ketadi** — bitta harfi ham o'zgarmaydi (egasi, 2026-12-21: «tayyor 10 xil matn
+     berdim — o'zgartirmasdan yuborsin»; «Salom» va «salom» — ikki xil). Faqat `{…|…}` dan yig'ilgan matnda bot ortiqcha
+     bo'shliqni, tinish belgisi oldidagi bo'shliqni, gap boshidagi kichik harfni tuzatadi. Aynan bir xil takrorlar
+     olinmaydi — xabarda «♻️ N tasi aynan bir xil» deyiladi; ko'pi bilan 20 xil. Hammasi o'sha bitta Push № ichida variant bo'lib CRM'ga qo'shiladi («Push №N · kun.oy ·
      1/5» …) — **har lidga tasodifiy biri** ketadi. Bitta lid bitta Push № dan faqat bitta variant oladi, ⛓ zanjir
      buzilmaydi. Bot matnni o'zi o'ylab topmaydi — faqat egasi yozgan bo'laklardan yig'adi.
 4. **🌅 / ☀️ / 🌙** — tasdiqlab, yuborish (soatga qaramaydi). Tasdiqlashda: oxirgi yozishmasi bugun · kecha · shu hafta ·

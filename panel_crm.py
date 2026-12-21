@@ -1193,10 +1193,11 @@ async def new_ask(ctx, r: Req):
             "<code>1) Xayrli kech</code>, <code>2) Assalomu alaykum</code>, <code>3) Salom</code>.",
             "• готовые тексты: разделите их строкой <code>---</code> или пронумеруйте: "
             "<code>1) Добрый вечер</code>, <code>2) Здравствуйте</code>, <code>3) Привет</code>."),
-        r.L(f"Har lidga variantlardan biri tasodifiy ketadi (eng ko'pi {V.MAX} xil). Bot matnni o'zi o'ylab topmaydi — "
-            "faqat siz yozgan bo'laklardan yig'adi va tartibga keltiradi. Media ostidagi yozuvda ham ishlaydi.",
-            f"Каждому лиду уходит случайный вариант (до {V.MAX}). Бот текст не сочиняет — только собирает из ваших "
-            "частей и приводит в порядок. Работает и в подписи к медиа."),
+        r.L(f"Har lidga variantlardan biri tasodifiy ketadi (eng ko'pi {V.MAX} xil). Bot matnni o'zi o'ylab topmaydi. "
+            "Tayyor matnlar aynan siz yozgandek ketadi; <code>{…|…}</code> dan yig'ilgani tartibga keltiriladi. "
+            "Media ostidagi yozuvda ham ishlaydi.",
+            f"Каждому лиду уходит случайный вариант (до {V.MAX}). Бот текст не сочиняет. Готовые тексты уходят "
+            "в точности как написаны; собранные из <code>{…|…}</code> приводятся в порядок. Работает и в подписи к медиа."),
         r.L("Nomni bot o'zi beradi. Bu yangi raqamli Push bo'ladi" + (" — ⛓ zanjirning oxiriga qo'shiladi."
                                                                       if ctx.crm_pusher.chain_on() else "."),
             "Название бот даст сам. Это будет новый Пуш с номером" + (" — встанет в конец ⛓ цепочки."
@@ -1466,6 +1467,10 @@ async def _create(ctx, r: Req, p: dict, raw: str):
             msg.append(L(f"🎲 <b>{made}</b> xil matn — har lidga tasodifiy biri ketadi. Masalan:",
                          f"🎲 <b>{made}</b> вариантов — каждому лиду случайный. Например:"))
             msg += [f"{k}) <i>{h(t[:140])}{'…' if len(t) > 140 else ''}</i>" for k, t in enumerate(texts[:3], 1)]
+            dup = V.total(p["text"]) - len(texts)          # bir xillari (egasi: «10 xil qo'shdim — 8 ta topdi»)
+            if 0 < dup and len(texts) < V.MAX:
+                msg.append(L(f"♻️ {dup} tasi boshqasi bilan aynan bir xil — takrori olinmadi.",
+                             f"♻️ {dup} в точности совпали с другими — повторы не добавлены."))
             if made < len(texts):
                 msg.append("⚠️ " + L(f"{len(texts) - made} tasi qo'shilmadi: ", f"{len(texts) - made} не добавлены: ")
                            + why.removeprefix("⚠️ "))

@@ -6,12 +6,14 @@ Ikki usul, bittasida ikkalasi ham bo'lishi mumkin:
   (3 × 2 = 6 xil). Ichma-ich ham bo'ladi: ``{Salom{!|,} do'stim|Assalomu alaykum}``; bo'sh tanlov — ``{|hurmatli }``.
 * Tayyor matnlar alohida qatordagi ``---`` bilan ajratiladi — har biri bitta variant (ichida ``{…|…}`` ham bo'lishi
   mumkin).
-* Yoki raqamlab: ``1) Xayrli kech`` / ``2) Assalomu alaykum`` / ``3) Salom`` (``1.`` ham bo'ladi). Faqat matn «1» bilan
+* Yoki raqamlab: ``1) Xayrli kech`` / ``2) Assalomu alaykum`` / ``3) Salom`` (``1.`` ham, raqam alohida qatorda ham). Faqat matn «1» bilan
   boshlansa va raqamlar 1, 2, 3… tartibida kelsa — oddiy matn ichidagi ro'yxat («Bizda: 1) … 2) …») bo'linmaydi.
 
-Bot matnni o'zi o'ylab topmaydi — faqat siz yozgan bo'laklarni yig'adi. Yig'ilgan matn tartibga keltiriladi: ortiqcha
-bo'shliq, tinish belgisi oldidagi bo'shliq olib tashlanadi, gap bosh harf bilan boshlanadi. Takrorlar yo'q, eng ko'pi
-``MAX`` ta (ko'p bo'lsa — tasodifiy, lekin har xil bo'laklardan).
+Bot matnni o'zi o'ylab topmaydi — faqat siz yozgan bo'laklarni yig'adi. Tayyor matn (``{…|…}`` siz) — aynan siz
+yozgandek, bitta harfi ham o'zgarmaydi (egasi, 2026-12-21: «tayyor 10 xil matn berdim — o'zgartirmasdan yuborsin»).
+``{…|…}`` dan yig'ilgan matn tartibga keltiriladi: ortiqcha bo'shliq, tinish belgisi oldidagi bo'shliq olib tashlanadi,
+gap bosh harf bilan boshlanadi. Aynan bir xil takrorlar yo'q, eng ko'pi ``MAX`` ta (ko'p bo'lsa — tasodifiy, lekin har
+xil bo'laklardan).
 """
 from __future__ import annotations
 
@@ -26,8 +28,8 @@ SEP = re.compile(r"(?m)^[^\S\n]*(?:[-\u2010\u2011\u2012\u2013\u2014\u2015\u2212]
 
 
 # Raqamli ro'yxat: «1) …», «1 )», «1. …» (egasi, 2026-12-21: «1) xayrli kech 2) Assalomu alaykum 3) salom — bunaqasini
-# ham tanib olishi kerak»). «1.5 mln» — raqam, ro'yxat emas.
-NUM = re.compile(r"(?m)^[^\S\n]*(\d{1,2})[^\S\n]*(?:\)|\.(?!\d))[^\S\n]*")
+# ham tanib olishi kerak»), raqam alohida qatorda, matn ostida ham («1⏎matn⏎2⏎matn»). «1.5 mln» — raqam, ro'yxat emas.
+NUM = re.compile(r"(?m)^[^\S\n]*(\d{1,2})(?:[^\S\n]*(?:\)|\.(?!\d))|(?=[^\S\n]*$))[^\S\n]*")
 
 
 def _numbered(text: str) -> list[str] | None:
@@ -155,6 +157,9 @@ def build(text: str, limit: int = MAX, rnd: random.Random | None = None) -> list
             continue
         seq = _parse(part)[0]
         n = _count(seq)
+        if n == 1:                              # tayyor matn — o'zgarmaydi
+            pools.append([part])
+            continue
         if n <= ENUM_MAX:
             got = list(dict.fromkeys(tidy(x) for x in _all(seq)))
             rnd.shuffle(got)
