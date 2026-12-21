@@ -784,6 +784,45 @@ so'raganimda qisqa soniyaga ko'rsin va esidan chiqarsin, bazada ham qolib ketmas
 - Eski 💾 zaxira nusxalarda (Telegram'ga yuborilgan fayllar) eski nomlar bo'lishi mumkin.
 - CRM ekranlarida akkaunt nomi botning o'zi qo'ygan «Push N» va @username siz ko'rinadi (egasi, 2026-12-09).
 
+## 📱 APK — AI yordamchi (⚙️ → 📱 APK · AI)
+
+Egasi (2026-12-21): «ha bo'lsin bitta ruxsat va ish bajarilsin»; «chalkash va tushunarsiz bo'lib qolmasin — ideal va
+xatosiz ishlasin». AI yordamchi telefondagi APK'da: egasining so'zini tushunadi, karta ko'rsatadi, egasi **bitta ✅**
+bosadi. CRM orqali ketadigan hamma ish (📣 Push, lidlarga oddiy matn, belgilangan vaqtda) — shu bot orqali, Push'ning
+hamma qoidalari bilan. Shunda lidga ikki marta xabar ketmaydi. Kod — `door.py` (eshik va ⏰ ishlar), `panel_door.py`
+(ekranlar); APK bilan kelishuv — Duet'ga berilgan reja-fayl.
+- **Ulash:** ⚙️ → 📱 APK · AI → «🔑 Ulash kodi» — 8 belgili kod, 10 daqiqa, bir marta. APK'da: AI yordamchi → ⚙️ →
+  «Botga ulash». Telefon kalit oladi; bazada faqat kalitning xeshi (`door_devices`). Ulanganda egasiga xabar keladi
+  («🗑 Uzish» / «👌 OK»). Telefon — kodni olgan sherikniki: CRM akkaunti va ⚙️ Push sozlamalari o'shaniki.
+  🗑 bilan uziladi; sherik 🤝 dan olib tashlansa — telefoni ham ishlamaydi.
+- **Karta (`/plan`)** — hech narsa yuborilmaydi: kimga (lid kodlari), nechta, nima o'tkazildi (FD, bugungi yangi,
+  yaqinda gaplashgan, javob kutyapti, chatni o'chirgan, oldin olgan, davrdan tashqari, CRM'da topilmagan kod).
+- **Bitta ✅ (`/confirm`)** — ish bazaga yoziladi (`door_jobs`) va vaqti kelganda o'zi bajariladi, qayta so'ralmaydi.
+  Ro'yxat yuborish paytida qayta tuziladi (kechasi javob yozgan yoki FD'ga o'tgan lidga ketmaydi). Shu akkauntda boshqa
+  Push ketayotgan bo'lsa — tugashini kutadi (1 soatgacha). Bot qayta ishga tushsa — ish qaytadan, yuborilganlarga qayta
+  ketmaydi. Natija — qisqa xabar, «👌 OK» bossangiz o'chadi.
+- **Kimga:** ro'yxat (hamma lidlar, 🏷 CRM statuslari, 🧊 javob bermaganlar) + davr (bugun, kecha, 7 kun, eskilar,
+  hammasi — **yuborish kuniga nisbatan**) yoki aniq lid kodlari. Aniq lidlarga qat'iy qoidalar qoladi (FD, bugungi yangi
+  lid, chatni o'chirgan, shu Push'ni olgan); «javob kutyapti» va «gaplashyapti» — egasi aynan shu lidni aytgan. Soni —
+  sherikning 🔢 Soni, ko'pi bilan 300.
+- **Matn** — aynan egasi yozgani (AI yozmaydi), tarjimasiz; `{a|b}` va `---` — 🎲 har lidga tasodifiy variant. Bazada
+  matn va lid kodlari shifrlangan («t1:»). Oddiy matn 🧾 Push natijalariga yozilmaydi, lekin «oldi» deb belgilanadi
+  (🔁 oraliq va ⏱ Avto-dojim uni egasining matni deb o'ylamasin).
+- **⏰ Rejalar** (📣 Push'da — ish bo'lsa; ⚙️ → 📱 da doim): kutayotgan, ketayotgan va oxirgi ishlar; «✖️ bekor» —
+  boshlanmagani bekor, ketayotgani shu liddan keyin to'xtaydi.
+- **Xavfsizlik:** telefon daqiqada 60 tadan ko'p so'rasa — 429; noto'g'ri kod ko'p bo'lsa — ulash 10 daqiqa to'xtaydi;
+  so'rov 64 KB gacha; kirish logi yozilmaydi. Lid yozishmalari o'qilmaydi va AI'ga hech narsa bormaydi — bot faqat chat
+  ID, vaqt, status va lid kodini ko'radi. Push nomlari bazaga yozilmaydi (katalog uchun CRM'dan olinadi).
+- Guruhda `/ai` va `🤖` bilan boshlangan xabarlarga bot javob bermaydi (javob — APK'dan, egasining akkauntidan).
+- **Manzil:** eshik Railway bergan `PORT` da ishlaydi; telefon unga ulanishi uchun Railway'da bot servisiga ochiq domen
+  kerak (Settings → Networking → Generate Domain). Manzil ⚙️ → 📱 ekranida ko'rinadi; APK'ga u `BOT_DOOR_URL` sirri
+  bo'lib qo'yiladi.
+
+API (`/api/v1`, JSON; `Authorization: Bearer <kalit>`, `X-Device: <telefon>`): `POST /pair`, `GET /me`, `GET /catalog`,
+`POST /plan`, `POST /confirm`, `GET /jobs`, `DELETE /jobs/{id}`, `GET /stats?day=YYYY-MM-DD`. Xato —
+`{"error": {"code", "message"}}` (o'zbekcha): `unauthorized`, `rate`, `no_crm`, `bad_push`, `bad_list`, `bad_time`,
+`bad_request`, `too_many`, `expired_plan`, `not_found`, `server`.
+
 ## Buyruqlar
 
 - Shaxsiy chat: `/menu` — panel, `/hisobot` — bugungi hisobot, `/id` — Telegram ID (faqat adminlarga; xodim /start

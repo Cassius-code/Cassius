@@ -300,8 +300,8 @@ def build_router(ctx) -> Router:
         text = (message.text or message.caption or "").strip()
         if ctx.notifier.is_own(text):
             return                                         # bot o'zi asosiy akkaunt orqali yozgan xabar
-        if not text or text.startswith("/"):
-            return
+        if not text or text.startswith("/") or text.startswith("🤖"):
+            return                                         # /ai va AI yordamchi (APK) javobi — botga emas
         if not edited and len(text) <= 20 and norm(text) in ("statistika", "statistik"):   # eski botdagidek
             t = local_date(ctx.clock(), ctx.tz)
             await reply(message, weekly_group(ctx, K.week_start(t), t))

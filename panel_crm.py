@@ -383,6 +383,9 @@ async def home(ctx, r: Req):
                      (r.L("⚙️ Push sozlamalari", "⚙️ Настройки Пуша"), "xo")])
     if need:
         rows.append([(r.L("🔗 CRM ulash", "🔗 Подключить CRM"), "xk")])
+    pend = ctx.door.pending(r.uid) if getattr(ctx, "door", None) is not None else 0
+    if pend:                                               # 📱 APK'dan qo'yilgan ishlar
+        rows.append([(r.L(f"⏰ Rejalar · {pend}", f"⏰ Планы · {pend}"), "xr")])
     rows.append(nav(r))
     return ui.join(*parts), kb(*rows)
 
@@ -397,7 +400,8 @@ async def home_old(ctx, r: Req):
 def _run_line(ctx, r: Req, row) -> str:
     when = datetime.fromtimestamp(row["started_ts"], ctx.tz).strftime("%d.%m %H:%M")
     st = {"done": "✅", "stopped": "⏹", "running": "⏳", "interrupted": "⚠️"}.get(row["status"], "")
-    out = (f"{st} {when} · {SLOT_ICON.get(row['slot'], '')} №{row['push_id']} · "
+    icon = "📱" if row["slot"] == "apk" else SLOT_ICON.get(row["slot"], "")      # 📱 — APK'dan qo'yilgan ish
+    out = (f"{st} {when} · {icon} №{row['push_id']} · "
            f"{r.L('yuborildi', 'отправлено')} <b>{row['sent']}</b>/{row['total']}"
            + (f" · ✖️ {row['failed']}" if row["failed"] else ""))
     try:

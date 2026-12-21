@@ -76,6 +76,8 @@ async def settings(ctx, r: Req):
               f"🤝 {r.L('Sheriklar', 'Партнёры')} — <b>{len(us)}</b>"]
     btn += [(r.L("📲 Akkauntlar", "📲 Аккаунты"), "sa"), (r.L("🤝 Sheriklar", "🤝 Партнёры"), "sd"),
             (r.L("💾 Zaxira nusxa", "💾 Резервная копия"), "sb")]
+    if getattr(ctx, "door", None) is not None:            # 📱 AI yordamchi (APK) — telefonni ulash, ⏰ rejalar
+        btn.append((r.L("📱 APK · AI", "📱 APK · AI"), "xa"))
     rows = grid(btn)
     rows.append([((r.L("⛔ Botni to'xtatish", "⛔ Остановить бота") if db.flag("bot_enabled") else
                    r.L("▶️ Botni yoqish", "▶️ Включить бота")), "so")])

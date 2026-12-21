@@ -341,7 +341,7 @@ async def set_commands(ctx, uid: int | None = None) -> None:
 
 # ───────────────────────── yo'naltirish
 def build_router(ctx) -> Router:
-    from . import (lock, panel_control, panel_crm, panel_dojim, panel_import, panel_insights,  # noqa: F401
+    from . import (lock, panel_control, panel_crm, panel_dojim, panel_door, panel_import, panel_insights,  # noqa: F401
                    panel_kassa, panel_live, panel_people, panel_push, panel_reports, panel_roster, panel_settings,
                    panel_zp, private)
     from .db import EFFECTS

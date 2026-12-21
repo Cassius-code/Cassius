@@ -482,6 +482,21 @@ CREATE TABLE IF NOT EXISTS bot_groups (
     chat_id INTEGER PRIMARY KEY, title TEXT NOT NULL DEFAULT '', forum INTEGER NOT NULL DEFAULT 0,
     ts INTEGER NOT NULL DEFAULT 0, left_ts INTEGER NOT NULL DEFAULT 0
 );
+-- 📱 APK eshigi (egasi, 2026-12-21): ulangan telefonlar — kalitning o'zi emas, faqat xeshi
+CREATE TABLE IF NOT EXISTS door_devices (
+    id TEXT PRIMARY KEY, uid INTEGER NOT NULL, name TEXT NOT NULL DEFAULT '', token_hash TEXT NOT NULL,
+    created_ts INTEGER NOT NULL DEFAULT 0, last_ts INTEGER NOT NULL DEFAULT 0, revoked INTEGER NOT NULL DEFAULT 0
+);
+-- ⏰ APK'dan qo'yilgan ishlar (bitta ✅ — vaqti kelganda o'zi bajariladi). Matn va lid kodlari — shifrlangan (spec)
+CREATE TABLE IF NOT EXISTS door_jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER NOT NULL, device TEXT NOT NULL DEFAULT '',
+    action TEXT NOT NULL, push_id INTEGER NOT NULL DEFAULT 0, spec TEXT NOT NULL DEFAULT '',
+    at_ts INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'scheduled', created_ts INTEGER NOT NULL DEFAULT 0,
+    started_ts INTEGER NOT NULL DEFAULT 0, finished_ts INTEGER NOT NULL DEFAULT 0,
+    sent INTEGER NOT NULL DEFAULT 0, skipped INTEGER NOT NULL DEFAULT 0, errors INTEGER NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_door_jobs ON door_jobs(status, at_ts);
 """
 
 

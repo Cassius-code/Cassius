@@ -335,11 +335,17 @@ class CrmPusher:
         return max(0, self.prefs.get_int("push_limit"))
 
     # ------------------------------------------------------------ kimga
-    async def lists(self, sess) -> tuple[list[dict], bool, list[dict]]:
+    def _sts(self, ovr: dict | None) -> dict[str, str]:
+        """🏷 statuslar: 📱 APK ishida — o'sha ishning ro'yxatlari, aks holda sherikning o'z tanlovi."""
+        if ovr is not None and ovr.get("sts") is not None:
+            return dict(ovr["sts"])
+        return self.statuses()
+
+    async def lists(self, sess, ovr: dict | None = None) -> tuple[list[dict], bool, list[dict]]:
         """CRM ro'yxati: 🏷 statuslar belgilangan bo'lsa — har status alohida (birlashtiriladi), aks holda «Все».
         -> (chatlar, chegaraga yetdimi — CRM bir ro'yxatda 300 tagacha beradi, «Все» ro'yxati — yangi lidlar uchun)."""
         every = await sess.chats("all")
-        sts = [st for st in self.statuses() if st != COLD]
+        sts = [st for st in self._sts(ovr) if st != COLD]
         if not sts:
             if len(every) < LIST_MAX:
                 return every, False, every
@@ -458,22 +464,33 @@ class CrmPusher:
         return at
 
     def audience(self, acc_id: int, rows: list[dict], waiting: set, slot: str, push_id: int,
-                 now: int | None = None, fd: set | None = None, moved: set | None = None) -> dict:
-        """-> items: [(chat, oxirgi yozishma, Push raqami)] — ⛓ zanjirda har lidga o'z navbatdagisi."""
+                 now: int | None = None, fd: set | None = None, moved: set | None = None,
+                 ovr: dict | None = None) -> dict:
+        """-> items: [(chat, oxirgi yozishma, Push raqami)] — ⛓ zanjirda har lidga o'z navbatdagisi.
+        ovr — 📱 APK'dan kelgan ish: o'z Push raqami (zanjirsiz), ro'yxatlar, davr, soni yoki aniq lid kodlari.
+        Lid kodlari berilsa — faqat shu lidlar; qat'iy qoidalar qoladi (o'chirgan/bloklagan, FD, bugungi yangi lid,
+        shu raqamni olgan), qolganlari (davr, javob kutyapti, 🔁, ⏳, 🧊) — egasi aynan shu lidni aytgan."""
         now = int(self.clock() if now is None else now)
         slot = slot if slot in SLOTS else "day"
         fd = fd or set()
         last, hist = self._history(acc_id)
         seen = self._seen(acc_id)
         moved = self.moved(rows, last) if moved is None else moved
-        chain = [p["id"] for p in self.chain(acc_id)] if self.chain_on() else None
+        chain = [p["id"] for p in self.chain(acc_id)] if self.chain_on() and ovr is None else None
         lo, hi = self.pb.window(now)
+        if ovr is not None and ovr.get("lo") is not None:
+            lo, hi = ovr["lo"], ovr["hi"]
         repeat = max(MIN_REPEAT, self.prefs.get_int("push_repeat_minutes"))
         idle = max(0, self.prefs.get_int("push_idle_minutes"))
-        cold_n, cold_mode = self.cold_after(), self.cold_mode()
+        cold_n, cold_mode = self.cold_after(), COLD in self._sts(ovr)
         today = day_start(now, self.tz)
         stat = {"rows": len(rows), "waiting": 0, "fd": 0, "new": 0, "window": 0, "got_before": 0, "done": 0,
-                "cold": 0, "warm": 0, "repeated": 0, "busy": 0, "today": 0, "gone": 0, "refused": 0, "moved": 0}
+                "cold": 0, "warm": 0, "repeated": 0, "busy": 0, "today": 0, "gone": 0, "refused": 0, "moved": 0,
+                "missing": 0}
+        codes = ovr.get("codes") if ovr is not None else None
+        if codes is not None:                                # 📱 aniq lidlar — faqat shular
+            rows = [r for r in rows if r.get("code") and r["code"] in codes]
+            stat["missing"] = len(set(codes) - {r["code"] for r in rows})
         keep = []
         for r in rows:
             c = r["chat"]
@@ -487,7 +504,7 @@ class CrmPusher:
             if c in moved:                                   # ommaviy ko'chirish vaqti — suhbat emas
                 stat["moved"] += 1
                 r = dict(r, at=sn[2] if sn is not None else 0)
-            if c in waiting or r["unread"] > 0:
+            if codes is None and (c in waiting or r["unread"] > 0):
                 stat["waiting"] += 1                         # javob kutyapti — Push emas, javob kerak
                 continue
             if c in fd:
@@ -497,6 +514,12 @@ class CrmPusher:
                 stat["new"] += 1                             # bugun kelgan yangi lid — o'sha kuni Push yo'q
                 continue
             talk = self.talk_of(r, last)
+            if codes is not None:                            # 📱 egasi aynan shu lidni aytdi
+                if any(p == push_id for p, _t in hist.get(c, [])):
+                    stat["got_before"] += 1                  # shu raqam bir chatga ikki marta ketmaydi
+                    continue
+                keep.append((c, talk, push_id))
+                continue
             if not (lo <= talk <= hi):
                 stat["window"] += 1                          # 🗓 davrdan tashqari
                 continue
@@ -531,7 +554,7 @@ class CrmPusher:
                 continue
             keep.append((c, talk, pid))
         keep.sort(key=lambda x: -x[1])                       # oxirgi yozishmasi eng yangisidan eskisiga
-        n = self.limit()
+        n = ovr["limit"] if ovr is not None and ovr.get("limit") is not None else self.limit()
         items = keep[:n] if n > 0 else keep
         groups = {"today": 0, "yesterday": 0, "week": 0, "older": 0}
         by_push: dict[int, int] = {}
@@ -542,15 +565,18 @@ class CrmPusher:
         return {"items": items, "pool": len(keep), "stat": stat, "groups": groups, "limit": n, "total": len(rows),
                 "by_push": dict(sorted(by_push.items())), "chain": chain}
 
-    async def _audience(self, sess, acc: int, slot: str, push_id: int) -> dict:
-        rows, capped, every = await self.lists(sess)
+    async def _audience(self, sess, acc: int, slot: str, push_id: int, ovr: dict | None = None) -> dict:
+        rows, capped, every = await self.lists(sess, ovr)
         waiting = {r["chat"] for r in await sess.chats("waiting")}
         fd = await self.fd_chats(sess)
         self.note_seen(acc, every, fd)
         moved = self.moved(every, self._last_push(acc))
-        aud = self.audience(acc, rows, waiting, slot, push_id, fd=fd, moved=moved)
+        aud = self.audience(acc, rows, waiting, slot, push_id, fd=fd, moved=moved, ovr=ovr)
         aud["moved_at"] = {r["chat"]: r["at"] for r in every if r["chat"] in moved}
         aud["capped"] = capped
+        if ovr is not None:                                  # 📱 karta uchun lid kodlari (faqat xotirada)
+            code = {r["chat"]: r.get("code", "") for r in rows}
+            aud["codes"] = [code.get(c, "") for c, _t, _p in aud["items"]]
         return aud
 
     async def preview(self, slot: str) -> dict:
@@ -577,15 +603,25 @@ class CrmPusher:
         for run in self._runs.values():
             run["stop"] = True
 
-    async def run(self, slot: str, pin_for=None) -> dict:
-        """pin_for(akkaunt) -> ask_pin: CRM yangi qurilma uchun PIN so'rasa, egasidan so'raydigan funksiya."""
+    async def run(self, slot: str, pin_for=None, ovr: dict | None = None) -> dict:
+        """pin_for(akkaunt) -> ask_pin: CRM yangi qurilma uchun PIN so'rasa, egasidan so'raydigan funksiya.
+        ovr — 📱 APK'dan kelgan ish (audience() ga qarang): "push_id" — shu Push (zanjirsiz) yoki "text" — oddiy
+        matn (🎲 variantlari, har lidga tasodifiy biri), "job" — ish raqami (matnning kaliti: -job)."""
         acc_id = self.account()
         if acc_id in self._runs:
             return {"error": "busy"}
         if self.unset():
             return {"error": "no_acc"}
-        chain = self.chain(acc_id) if self.chain_on() else None
-        push = self.current() if chain is None else (chain[0] if chain else None)
+        texts = list(ovr.get("text") or []) if ovr is not None else []
+        if ovr is not None:
+            chain = None
+            push = ({"id": -int(ovr["job"]), "kind": "text", "has_text": 1, "archived": 0} if texts else
+                    self.get(int(ovr.get("push_id") or 0)))
+            if push is None or push["archived"]:
+                return {"error": "no_push"}
+        else:
+            chain = self.chain(acc_id) if self.chain_on() else None
+            push = self.current() if chain is None else (chain[0] if chain else None)
         if push is None:
             return {"error": "no_push"}
         me = self._runs[acc_id] = {"stop": False, "progress": ""}
@@ -594,8 +630,11 @@ class CrmPusher:
         if chain is not None:
             st["chain"] = {}                                 # ⛓ qaysi Push nechta lidga ketdi
         stats = {acc_id: st}
-        run_id = int(self.db.run("INSERT INTO crm_runs(started_ts, slot, push_id, status, acc_id) "
-                                 "VALUES(?,?,?,'running',?)", (started, slot, push["id"], acc_id)).lastrowid)
+        # oddiy matn — 🧾 Push natijalariga yozilmaydi (u Push emas); natijasi 📱 ishning o'zida
+        run_id = None if texts else int(self.db.run(
+            "INSERT INTO crm_runs(started_ts, slot, push_id, status, acc_id) VALUES(?,?,?,'running',?)",
+            (started, slot, push["id"], acc_id)).lastrowid)
+        soft = ovr is None or ovr.get("codes") is None       # aniq lidlar — «gaplashib qoldi» tekshiruvi yo'q
         # ovozli shablonning matni yo'q hisoblanadi (CRM o'zi shunday)
         texts_of = {p["id"]: bool(p["has_text"]) and p["kind"] != "voice" for p in (chain or [push])}
 
@@ -604,11 +643,12 @@ class CrmPusher:
 
         try:
             sess = self.hub.session(acc_id, pin_for(acc_id) if pin_for is not None else None)
-            tids = {p["id"]: self.variants(p["id"], acc_id) for p in (chain or [push])}
-            if not tids[push["id"]]:
+            tids = {p["id"]: ([] if texts else self.variants(p["id"], acc_id)) for p in (chain or [push])}
+            if not texts and not tids[push["id"]]:
                 st["why"] = "bu akkauntda shu Push shabloni yo'q — «➕ Yangi Push»"
                 return self._finish(run_id, push, slot, stats, acc_id)
-            aud = await self._audience(sess, acc_id, slot, push["id"])
+            aud = await self._audience(sess, acc_id, slot, push["id"], ovr)
+            st["codes"] = dict(zip((c for c, _t, _p in aud["items"]), aud.get("codes") or []))
             items, st["capped"] = aud["items"], aud["capped"]
             st["total"] = len(items)
             live()
@@ -630,7 +670,7 @@ class CrmPusher:
                         await self._sleep(random.uniform(lo, hi))
                     if me["stop"]:
                         break
-                if idle and self.clock() - checked >= RECHECK:   # orada gaplashib qolganlar — o'tkaziladi
+                if soft and idle and self.clock() - checked >= RECHECK:   # orada gaplashib qolganlar — o'tkaziladi
                     fresh = {r["chat"]: r for r in await sess.chats("all")}
                     checked = self.clock()
                 now_row = fresh.get(chat)
@@ -644,7 +684,11 @@ class CrmPusher:
                 first = False
                 try:
                     # 🎲 har lidga tasodifiy variant; kalit — Push+chat (bitta raqam bir chatga bir marta)
-                    await sess.send_template(chat, random.choice(tids[pid]), send_key(acc_id, chat, pid), texts_of[pid])
+                    if texts:
+                        await sess.send_text(chat, random.choice(texts), send_key(acc_id, chat, pid))
+                    else:
+                        await sess.send_template(chat, random.choice(tids[pid]), send_key(acc_id, chat, pid),
+                                                 texts_of[pid])
                 except CrmError as exc:
                     st["failed"] += 1
                     st["why"] = str(exc)[:160]
@@ -683,17 +727,19 @@ class CrmPusher:
             st["why"] = type(exc).__name__
         return self._finish(run_id, push, slot, stats, acc_id)
 
-    def _finish(self, run_id: int, push, slot: str, stats: dict, acc_id: int) -> dict:
+    def _finish(self, run_id: int | None, push, slot: str, stats: dict, acc_id: int) -> dict:
         me = self._runs.pop(acc_id, None) or {}
         status = "stopped" if me.get("stop") else "done"
         sent = sum(v["sent"] for v in stats.values())
         failed = sum(v["failed"] for v in stats.values())
         total = sum(v["total"] for v in stats.values())
+        res = {"run_id": run_id, "push_id": push["id"], "slot": slot, "status": status, "stats": stats, "acc": acc_id}
+        if run_id is None:                                   # 📱 oddiy matn — Push natijalariga yozilmaydi
+            return res
+        note = {str(a): {k: x for k, x in v.items() if k != "codes"} for a, v in stats.items()}   # lid kodi — yo'q
         self.db.run("UPDATE crm_runs SET finished_ts=?, total=?, sent=?, failed=?, status=?, note=? WHERE id=?",
-                    (int(self.clock()), total, sent, failed, status,
-                     json.dumps({str(a): v for a, v in stats.items()}, ensure_ascii=False), run_id))
-        self.last = self.last_of[acc_id] = {"run_id": run_id, "push_id": push["id"], "slot": slot, "status": status,
-                                            "stats": stats, "acc": acc_id}
+                    (int(self.clock()), total, sent, failed, status, json.dumps(note, ensure_ascii=False), run_id))
+        self.last = self.last_of[acc_id] = res
         return self.last
 
     def last_run(self, acc_id: int | None = None):

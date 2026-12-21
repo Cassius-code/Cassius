@@ -146,6 +146,8 @@ async def amain() -> None:
               pool=pool, pusher=pusher, crm=crm, crm_pusher=crm_pusher, dojim=dojim)
     from .panel_dojim import on_sent as dojim_sent
     dojim.on_sent = lambda ev: dojim_sent(ctx, ev)       # ⏱ «✅ Yuborildi» — lid kodi bilan, «👌 OK» — o'chadi
+    from .door import Door
+    ctx.door = Door(ctx)                                  # 📱 APK eshigi: AI yordamchi qo'ygan CRM ishlari
 
     watch = ConflictWatch(notifier)
     logging.getLogger("aiogram.dispatcher").addHandler(watch)
@@ -184,7 +186,8 @@ async def amain() -> None:
              asyncio.create_task(supervise("Panel", lambda: panel.live_loop(ctx), notifier)),
              asyncio.create_task(supervise("Doska", lambda: board.loop(ctx), notifier)),
              asyncio.create_task(supervise("Tiriklik", lambda: alive.loop(ctx), notifier)),
-             asyncio.create_task(supervise("Avto-dojim", dojim.loop, notifier))]
+             asyncio.create_task(supervise("Avto-dojim", dojim.loop, notifier)),
+             asyncio.create_task(supervise("APK eshigi", ctx.door.serve, notifier))]
 
     async def resume_push() -> None:                      # yangilanish Push'ni uzgan bo'lsa — joyidan davom
         try:

@@ -42,6 +42,7 @@ class Ctx:
     crm: object = None                             # 🌐 CRM Push: crm.CrmHub (CRM'ga kirish)
     crm_pusher: object = None                      # 🌐 CRM Push: crm_push.CrmPusher
     dojim: object = None                           # ⏱ Avto-dojim: crm_dojim.Dojim
+    door: object = None                            # 📱 APK eshigi: door.Door (AI yordamchi → CRM ishlari)
     clock: object = time.time
     login: dict = field(default_factory=dict)      # uid -> LoginFlow (akkauntga kirish jarayoni)
     started: float = field(default_factory=time.time)
