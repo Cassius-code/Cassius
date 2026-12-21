@@ -805,7 +805,8 @@ kerak). ✖️ Ruschasiz — olib tashlanadi.
   matningizdan keyin siz (yoki xodim) yana yozgan bo'lsangiz — ketmaydi: suhbatni o'zingiz davom ettiryapsiz (egasi,
   2026-12-09). Shu matnni o'sha lidga yana yozsangiz — eski davra to'xtaydi, yangisi boshlanadi. 2-qadam (matn) — faqat shablondan keyin hech kim yozmagan bo'lsa (lid
   ham, xodim ham; lid yozib, xodim o'qigan bo'lsa ham — ketmaydi).
-- **FD'dagi lidga hech narsa ketmaydi** — matn FD'dagi chatda yozilsa ham, kutayotgan lid FD'ga o'tsa ham (to'xtaydi).
+- **FD'dagi lidga hech narsa ketmaydi** — matn FD'dagi chatda yozilsa ham. Lid doim FD'dan RD'ga o'tadi, RD'dan
+  FD'ga hech qachon qaytmaydi (egasi, 2026-12-21).
 - Botning o'zi yuborgani (📣 Push, dojim) — 1,5 daqiqa ichida ko'ringan xabar — sizning matningiz deb olinmaydi.
 - Bot yoki CRM ishlamay qolib, qadam vaqtidan 6 soat o'tib ketgan bo'lsa — yuborilmaydi.
 - Har qadam o'z kaliti bilan (CRM bir xil kalitni ikki marta yubormaydi). Matningizni o'sha lidga yana yozsangiz —
@@ -850,7 +851,7 @@ hamma qoidalari bilan. Shunda lidga ikki marta xabar ketmaydi. Kod — `door.py`
 - **Karta (`/plan`)** — hech narsa yuborilmaydi: kimga (lid kodlari), nechta, nima o'tkazildi (FD, bugungi yangi,
   yaqinda gaplashgan, javob kutyapti, chatni o'chirgan, oldin olgan, davrdan tashqari, CRM'da topilmagan kod).
 - **Bitta ✅ (`/confirm`)** — ish bazaga yoziladi (`door_jobs`) va vaqti kelganda o'zi bajariladi, qayta so'ralmaydi.
-  Ro'yxat yuborish paytida qayta tuziladi (kechasi javob yozgan yoki FD'ga o'tgan lidga ketmaydi). Shu akkauntda boshqa
+  Ro'yxat yuborish paytida qayta tuziladi (shu orada javob yozgan lidga ketmaydi). Shu akkauntda boshqa
   Push ketayotgan bo'lsa — tugashini kutadi (1 soatgacha). Bot qayta ishga tushsa — ish qaytadan, yuborilganlarga qayta
   ketmaydi. Natija — qisqa xabar, «👌 OK» bossangiz o'chadi.
 - **Kimga:** ro'yxat (hamma lidlar, 🏷 CRM statuslari, 🧊 javob bermaganlar) + davr (bugun, kecha, 7 kun, eskilar,

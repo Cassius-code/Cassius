@@ -130,9 +130,9 @@ async def plans(ctx, r: Req):
     ui.view(r, "xr")
     jobs = d.jobs(r.uid, 15)
     lines = [r.L("APK'dan qo'yilgan ishlar. Vaqti kelganda o'zi bajariladi, ro'yxat o'sha paytda qayta tuziladi "
-                 "(javob yozgan yoki FD'ga o'tgan lidga ketmaydi).",
+                 "(shu orada javob yozgan lidga ketmaydi).",
                  "Задачи из APK. Выполняются сами в нужное время, список собирается заново в тот момент "
-                 "(ответившим и перешедшим в FD не уйдёт).")]
+                 "(ответившим за это время не уйдёт).")]
     if jobs:
         lines.append("")
         lines += [job_line(ctx, r, j) for j in jobs]

@@ -10,7 +10,7 @@ Shunda lidga ikki marta xabar ketmaydi.
   kalitning xeshi saqlanadi. Har telefon — kodni olgan sherikniki (CRM akkaunti va sozlamalari — o'shaniki).
 * /plan — hech narsa yuborilmaydi, faqat karta: kimga, nechta, nima o'tkazildi. /confirm — o'sha bitta ✅: ish
   bazaga yoziladi va vaqti kelganda o'zi bajariladi (qayta so'ralmaydi). Ro'yxat yuborish paytida qayta tuziladi
-  (kechasi javob yozgan yoki FD'ga o'tgan lidga ketmaydi).
+  (shu orada javob yozgan lidga ketmaydi). Lid doim FD'dan RD'ga o'tadi, RD'dan FD'ga hech qachon qaytmaydi (egasi).
 * Lid yozishmalari o'qilmaydi va AI'ga hech narsa bormaydi: bot faqat chat ID, vaqt, status va lid kodini ko'radi.
   Egasining matni va lid kodlari bazada shifrlangan (crm.seal_text). Push nomlari — faqat CRM'da, telefonga
   ko'rsatish uchun so'ralganda olinadi.
