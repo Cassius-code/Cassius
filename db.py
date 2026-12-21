@@ -440,11 +440,14 @@ CREATE TABLE IF NOT EXISTS crm_runs (
 -- 👥 sherik CRM'i (egasi, 2026-12-09): bizning shablon → sherik CRM'idagi nusxasi (✏️ nomi va 🗑 o'chirish u yerda ham)
 CREATE TABLE IF NOT EXISTS crm_mirror (
     src TEXT PRIMARY KEY, dst TEXT NOT NULL, folder TEXT NOT NULL DEFAULT '', bot TEXT NOT NULL DEFAULT '',
-    acc_id INTEGER NOT NULL DEFAULT 0, ts INTEGER NOT NULL DEFAULT 0
+    acc_id INTEGER NOT NULL DEFAULT 0, ts INTEGER NOT NULL DEFAULT 0,
+    src_acc INTEGER NOT NULL DEFAULT 0       -- asli qaysi akkauntda (0 — eski yozuv: umumiy akkaunt)
 );
 -- 📣 Push: chat CRM'da birinchi ko'ringan va oxirgi marta FD'da ko'ringan vaqti (yangi lidga o'sha kuni Push yo'q)
 CREATE TABLE IF NOT EXISTS crm_seen (
     acc_id INTEGER NOT NULL, chat TEXT NOT NULL, first_ts INTEGER NOT NULL DEFAULT 0, fd_ts INTEGER NOT NULL DEFAULT 0,
+    talk_at INTEGER NOT NULL DEFAULT 0,     -- oxirgi haqiqiy yozishma (ommaviy ko'chirish vaqti emas)
+    dead_ts INTEGER NOT NULL DEFAULT 0,     -- CRM bu chatga yubormadi (lid chatni o'chirgan/bloklagan)
     PRIMARY KEY (acc_id, chat)
 );
 -- ⏱ Avto-dojim (egasi, 2026-12-09): egasining matni → N daqiqa → shablon → javob bo'lmasa → matn

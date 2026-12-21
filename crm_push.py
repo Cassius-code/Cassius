@@ -22,6 +22,10 @@ qachon yozganiga qarab»; «lid statuslarini o'zim tanlayman»; «bitta akkaunt 
 * «Oxirgi yozishma» — CRM'dagi oxirgi xabar vaqti (lid yoki xodim yozgan); oxirgi xabar botning Push'i bo'lsa —
   Push'dan oldingisi. 🗓 Davr shu vaqt bo'yicha. 🌅 Ertalabki — bugun gaplashmaganlar; ☀️ / 🌙 — hammasi.
   Tartib — oxirgi yozishmasi eng yangisidan eskisiga.
+* «Все» 300 tagacha beradi — to'lsa, qolganlari har status ro'yxatidan yig'iladi (egasi, 2026-12-21).
+* Lid chatni o'chirgan yoki bloklagan (CRM'dagi belgi, yoki CRM shu chatga yubormadi) — Push ketmaydi, 7 kun.
+* Ommaviy ko'chirish (chatlar boshqa operatorga o'tdi/qaytdi, o'rin bosish): ko'p chatning vaqti bir daqiqa ichida —
+  bu suhbat emas; oxirgi haqiqiy yozishmasi olinadi, «yangi lid» ham emas (egasi, 2026-12-21).
 * Xabar matni, ism, raqam o'qilmaydi — faqat chat ID, oxirgi xabar vaqti va o'qilmaganlar soni.
 """
 from __future__ import annotations
@@ -45,6 +49,11 @@ OWN_PUSH_GAP = 300             # CRM'dagi oxirgi xabar bizning Push'dan keyin sh
 SLOTS = ("morning", "day", "evening")
 COLD = "__cold__"              # 🏷 «🧊 Javob bermaganlar» — Push faqat ularga (egasi, 2026-12-09)
 MISSING = (400, 403, 404)      # CRM bu papkani bermadi (masalan FD yo'q) — bo'sh deb olinadi
+MOVED_N, MOVED_GAP = 8, 90     # shuncha chatning oxirgi vaqti shuncha soniya ichida — ommaviy ko'chirish (chatlar
+                               # boshqa operatorga o'tdi/qaytdi, o'rin bosish), suhbat emas (egasi, 2026-12-21)
+DEAD = (403, 404, 410)         # CRM shu bitta chatga yubormadi (o'chirgan/bloklagan, boshqa operatorda) — boshqalariga
+DEAD_DAYS = 1                  # davom; o'sha chat shuncha kun o'tkaziladi (har Push'da qayta urinib xato yig'masin)
+DEAD_STOP = 20                 # shuncha chat ketma-ket rad etilsa — baribir to'xtaydi (CRM'da umumiy muammo)
 
 
 class CrmPusher:
@@ -241,7 +250,29 @@ class CrmPusher:
         every = await sess.chats("all")
         sts = [st for st in self.statuses() if st != COLD]
         if not sts:
-            return every, len(every) >= LIST_MAX, every
+            if len(every) < LIST_MAX:
+                return every, False, every
+            # «Все» 300 tagacha beradi — qolganlari har status ro'yxatidan (har biri yana 300 tagacha) yig'iladi
+            # (egasi, 2026-12-21: «papkada nechta lid bor bilmayapman, hammasiga Push qila olmayapman»)
+            rows, seen, capped = list(every), {r["chat"] for r in every}, False
+            try:
+                opts = [v for v, _n in await sess.statuses() if v]
+            except CrmError as exc:
+                log.warning("CRM statuslari: %s", exc)
+                return every, True, every
+            for st in opts:
+                try:
+                    part = await sess.chats("all", st)
+                except CrmError as exc:
+                    if exc.status not in MISSING:
+                        raise
+                    continue
+                capped = capped or len(part) >= LIST_MAX
+                for r in part:
+                    if r["chat"] not in seen:
+                        seen.add(r["chat"])
+                        rows.append(r)
+            return rows, capped or len(rows) == len(every), rows
         rows, seen, capped = [], set(), False
         for st in sts:
             part = await sess.chats("all", st)
@@ -267,25 +298,54 @@ class CrmPusher:
             log.warning("CRM FD ro'yxati: %s", exc)
             return set()
 
+    def moved(self, rows: list[dict], last: dict) -> set:
+        """Ommaviy ko'chirilgan chatlar: ko'p chatning oxirgi vaqti bir-biriga juda yaqin (chatlar boshqa operatorga
+        o'tdi yoki qaytdi, o'rin bosish) — bu suhbat emas. Botning o'z Push'i bilan tushuntiriladigan vaqtlar hisobga
+        olinmaydi (Push ham ketma-ket ketadi). Xabar matni o'qilmaydi — faqat vaqtlar."""
+        ts = sorted((r["at"], r["chat"]) for r in rows
+                    if r["at"] > 0 and not (r["chat"] in last and r["at"] <= last[r["chat"]][0] + OWN_PUSH_GAP))
+        out, j = set(), 0
+        for i in range(len(ts)):
+            while ts[i][0] - ts[j][0] > MOVED_GAP:
+                j += 1
+            if i - j + 1 >= MOVED_N:
+                out.update(c for _t, c in ts[j:i + 1])
+        return out
+
     def note_seen(self, acc_id: int, rows: list[dict], fd: set, now: int | None = None) -> None:
-        """Chat CRM'da birinchi ko'ringan va FD'da ko'ringan vaqti (yangi lid — o'sha kuni Push yo'q). Birinchi marta
-        (jadval bo'sh) — bugun yozishmagan chatlar eski; bugun yozishganlari yangi bo'lishi mumkin — bugun Push olmaydi."""
+        """Chat CRM'da birinchi ko'ringan va FD'da ko'ringan vaqti, oxirgi haqiqiy yozishmasi (ommaviy ko'chirish
+        vaqti emas). Yangi lid — bugun FD'da ko'ringan yoki bugun yakka o'zi paydo bo'lgan chat; boshqa operatordan
+        to'da bo'lib ko'chib kelganlar (o'rin bosish) — yangi lid emas (egasi, 2026-12-21). Birinchi marta (jadval
+        bo'sh) — bugun yozishmagan chatlar eski."""
         now = int(self.clock() if now is None else now)
         known = {r["chat"] for r in self.db.all("SELECT chat FROM crm_seen WHERE acc_id=?", (acc_id,))}
         today = day_start(now, self.tz)
         first = not known
-        new = [(acc_id, r["chat"], 0 if first and r["at"] < today else now, now if r["chat"] in fd else 0)
+        moved = self.moved(rows, self._last_push(acc_id))
+        new = [(acc_id, r["chat"], 0 if (first and r["at"] < today) or r["chat"] in moved else now,
+                now if r["chat"] in fd else 0, 0 if r["chat"] in moved else r["at"])
                for r in rows if r["chat"] not in known]
-        new += [(acc_id, c, now, now) for c in fd if c not in known and all(c != x[1] for x in new)]
+        new += [(acc_id, c, now, now, 0) for c in fd if c not in known and all(c != x[1] for x in new)]
         if new:
-            self.db.many("INSERT OR IGNORE INTO crm_seen(acc_id, chat, first_ts, fd_ts) VALUES(?,?,?,?)", new)
+            self.db.many("INSERT OR IGNORE INTO crm_seen(acc_id, chat, first_ts, fd_ts, talk_at) VALUES(?,?,?,?,?)", new)
         old_fd = [(now, acc_id, c) for c in fd if c in known]
         if old_fd:
             self.db.many("UPDATE crm_seen SET fd_ts=? WHERE acc_id=? AND chat=?", old_fd)
+        talk = [(r["at"], acc_id, r["chat"], r["at"]) for r in rows
+                if r["chat"] in known and r["chat"] not in moved and r["at"] > 0]
+        if talk:
+            self.db.many("UPDATE crm_seen SET talk_at=? WHERE acc_id=? AND chat=? AND talk_at<?", talk)
 
     def _seen(self, acc_id: int) -> dict:
-        return {r["chat"]: (r["first_ts"], r["fd_ts"])
-                for r in self.db.all("SELECT chat, first_ts, fd_ts FROM crm_seen WHERE acc_id=?", (acc_id,))}
+        """chat -> (birinchi ko'ringan, FD'da ko'ringan, oxirgi haqiqiy yozishma, CRM yubormagan vaqti)."""
+        return {r["chat"]: (r["first_ts"], r["fd_ts"], r["talk_at"], r["dead_ts"])
+                for r in self.db.all("SELECT chat, first_ts, fd_ts, talk_at, dead_ts FROM crm_seen WHERE acc_id=?",
+                                     (acc_id,))}
+
+    def mark_dead(self, acc_id: int, chat: str, now: int | None = None) -> None:
+        now = int(self.clock() if now is None else now)
+        self.db.run("INSERT INTO crm_seen(acc_id, chat, dead_ts) VALUES(?,?,?) "
+                    "ON CONFLICT(acc_id, chat) DO UPDATE SET dead_ts=excluded.dead_ts", (acc_id, chat, now))
 
     def _history(self, acc_id: int) -> tuple[dict, dict]:
         """(chat -> (oxirgi Push vaqti, Push'dan oldingi yozishma vaqti), chat -> [(Push raqami, vaqti)])."""
@@ -307,13 +367,14 @@ class CrmPusher:
         return at
 
     def audience(self, acc_id: int, rows: list[dict], waiting: set, slot: str, push_id: int,
-                 now: int | None = None, fd: set | None = None) -> dict:
+                 now: int | None = None, fd: set | None = None, moved: set | None = None) -> dict:
         """-> items: [(chat, oxirgi yozishma, Push raqami)] — ⛓ zanjirda har lidga o'z navbatdagisi."""
         now = int(self.clock() if now is None else now)
         slot = slot if slot in SLOTS else "day"
         fd = fd or set()
         last, hist = self._history(acc_id)
         seen = self._seen(acc_id)
+        moved = self.moved(rows, last) if moved is None else moved
         chain = [p["id"] for p in self.chain(acc_id)] if self.chain_on() else None
         lo, hi = self.base.window(now)
         repeat = max(MIN_REPEAT, self.db.get_int("push_repeat_minutes"))
@@ -321,17 +382,26 @@ class CrmPusher:
         cold_n, cold_mode = self.cold_after(), self.cold_mode()
         today = day_start(now, self.tz)
         stat = {"rows": len(rows), "waiting": 0, "fd": 0, "new": 0, "window": 0, "got_before": 0, "done": 0,
-                "cold": 0, "warm": 0, "repeated": 0, "busy": 0, "today": 0}
+                "cold": 0, "warm": 0, "repeated": 0, "busy": 0, "today": 0, "gone": 0, "refused": 0, "moved": 0}
         keep = []
         for r in rows:
             c = r["chat"]
+            sn = seen.get(c)
+            if r.get("gone"):
+                stat["gone"] += 1                            # chatni o'chirgan/bloklagan — xabar yetmaydi
+                continue
+            if sn is not None and sn[3] > now - DEAD_DAYS * 86400:
+                stat["refused"] += 1                         # yaqinda CRM bu chatga yubormadi
+                continue
+            if c in moved:                                   # ommaviy ko'chirish vaqti — suhbat emas
+                stat["moved"] += 1
+                r = dict(r, at=sn[2] if sn is not None else 0)
             if c in waiting or r["unread"] > 0:
                 stat["waiting"] += 1                         # javob kutyapti — Push emas, javob kerak
                 continue
             if c in fd:
                 stat["fd"] += 1                              # hali FD'da (stavka) — hech narsa ketmaydi
                 continue
-            sn = seen.get(c)
             if sn is not None and (sn[0] >= today or sn[1] >= today):
                 stat["new"] += 1                             # bugun kelgan yangi lid — o'sha kuni Push yo'q
                 continue
@@ -378,7 +448,7 @@ class CrmPusher:
             groups["today" if t >= today else "yesterday" if t >= today - 86400 else
                    "week" if t >= today - 6 * 86400 else "older"] += 1
             by_push[pid] = by_push.get(pid, 0) + 1
-        return {"items": items, "pool": len(keep), "stat": stat, "groups": groups, "limit": n,
+        return {"items": items, "pool": len(keep), "stat": stat, "groups": groups, "limit": n, "total": len(rows),
                 "by_push": dict(sorted(by_push.items())), "chain": chain}
 
     async def _audience(self, sess, acc: int, slot: str, push_id: int) -> dict:
@@ -386,7 +456,9 @@ class CrmPusher:
         waiting = {r["chat"] for r in await sess.chats("waiting")}
         fd = await self.fd_chats(sess)
         self.note_seen(acc, every, fd)
-        aud = self.audience(acc, rows, waiting, slot, push_id, fd=fd)
+        moved = self.moved(every, self._last_push(acc))
+        aud = self.audience(acc, rows, waiting, slot, push_id, fd=fd, moved=moved)
+        aud["moved_at"] = {r["chat"]: r["at"] for r in every if r["chat"] in moved}
         aud["capped"] = capped
         return aud
 
@@ -427,7 +499,7 @@ class CrmPusher:
             return {"error": "no_push"}
         me = self._runs[acc_id] = {"stop": False, "progress": ""}
         started = int(self.clock())
-        st = {"sent": 0, "failed": 0, "total": 0, "why": "", "skipped": 0, "capped": False}
+        st = {"sent": 0, "failed": 0, "total": 0, "why": "", "skipped": 0, "capped": False, "gone": 0}
         if chain is not None:
             st["chain"] = {}                                 # ⛓ qaysi Push nechta lidga ketdi
         stats = {acc_id: st}
@@ -452,7 +524,7 @@ class CrmPusher:
             drip_n, drip_m = self.base.drip()
             lo, hi = self.base.delays()
             idle = max(0, self.db.get_int("push_idle_minutes"))
-            batch_start, batch_sent, errors, first = self.clock(), 0, 0, True
+            batch_start, batch_sent, errors, dead, first = self.clock(), 0, 0, 0, True
             checked, fresh = self.clock(), {}
             for chat, talk, pid in items:
                 if me["stop"]:
@@ -471,7 +543,11 @@ class CrmPusher:
                     fresh = {r["chat"]: r for r in await sess.chats("all")}
                     checked = self.clock()
                 now_row = fresh.get(chat)
-                if now_row is not None and (now_row["unread"] > 0 or now_row["at"] > self.clock() - idle * 60):
+                if now_row is not None and now_row.get("gone"):
+                    st["gone"] += 1
+                    continue
+                if now_row is not None and (now_row["unread"] > 0 or (now_row["at"] > self.clock() - idle * 60 and
+                                            now_row["at"] != aud.get("moved_at", {}).get(chat))):
                     st["skipped"] += 1
                     continue
                 first = False
@@ -479,6 +555,16 @@ class CrmPusher:
                     await sess.send_template(chat, tids[pid], send_key(acc_id, chat, pid), texts_of[pid])
                 except CrmError as exc:
                     st["failed"] += 1
+                    st["why"] = str(exc)[:160]
+                    if exc.status in DEAD:                   # shu bitta chat — qolganlariga davom
+                        dead += 1
+                        self.mark_dead(acc_id, chat)
+                        log.info("CRM Push %s → %s: rad etdi (%s)", acc_id, chat, exc.status)
+                        live()
+                        if dead >= DEAD_STOP:
+                            st["why"] += f" — {DEAD_STOP} ta ketma-ket, to'xtatildi"
+                            break
+                        continue
                     errors += 1
                     st["why"] = str(exc)[:160]
                     log.warning("CRM Push %s → %s: %s", acc_id, chat, exc)
@@ -493,7 +579,7 @@ class CrmPusher:
                     st["chain"][str(pid)] = st["chain"].get(str(pid), 0) + 1
                 st["sent"] += 1
                 batch_sent += 1
-                errors = 0
+                errors = dead = 0
                 live()
         except CrmError as exc:
             st["why"] = str(exc)[:160]

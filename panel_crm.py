@@ -440,7 +440,9 @@ async def start(ctx, r: Req):
          (r.L("shu hafta", "на этой неделе"), g["week"]), (r.L("eskiroq", "раньше"), g["older"])]) if b]
     repeat = max(MIN_REPEAT, ctx.db.get_int("push_repeat_minutes"))
     cold_n = cp.cold_after()
-    skipped = [(r.L("FD'da (stavka)", "в FD (ставка)"), s["fd"]),
+    skipped = [(r.L("chatni o'chirgan / bloklagan", "удалили чат / заблокировали"), s.get("gone", 0)),
+               (r.L("CRM kecha-bugun yubormagan", "CRM не отправил за сутки"), s.get("refused", 0)),
+               (r.L("FD'da (stavka)", "в FD (ставка)"), s["fd"]),
                (r.L("bugun kelgan yangi lid", "новые лиды за сегодня"), s["new"]),
                (r.L("javob kutayotgan", "ждут ответа"), s["waiting"]),
                (r.L("davrdan tashqari", "вне периода"), s["window"]),
@@ -452,7 +454,14 @@ async def start(ctx, r: Req):
                (r.L("hozir gaplashayotgan", "сейчас в переписке"), s["busy"]),
                (r.L("bugun gaplashgan", "сегодня общались"), s["today"])]
     sk = ", ".join(f"{a} — {b}" for a, b in skipped if b)
-    info = head + [""]
+    info = head + ["", r.L(f"📋 CRM'dan olindi: <b>{aud.get('total', s['rows'])}</b> ta lid",
+                           f"📋 Получено из CRM: <b>{aud.get('total', s['rows'])}</b> лидов")]
+    if s.get("moved"):
+        info.append(r.L(f"🔀 {s['moved']} ta chat birdaniga ko'chgan (boshqa operatorga o'tib-qaytgan) — bu suhbat "
+                        "emas, oxirgi haqiqiy yozishmasi olindi.",
+                        f"🔀 {s['moved']} чатов переданы разом (другому оператору и обратно) — это не переписка, "
+                        "взята последняя настоящая."))
+    info.append("")
     if steps:
         info += [r.L("Oxirgi yozishmasi:", "Последняя переписка:")] + steps + [""]
     info.append(r.L(f"Jami: <b>{n}</b> · ≈ {cp.estimate_minutes(n)} daq", f"Всего: <b>{n}</b> · ≈ {cp.estimate_minutes(n)} мин")
@@ -462,16 +471,20 @@ async def start(ctx, r: Req):
     if cp.cold_mode():
         info.append(r.L(f"🧊 Faqat {cold_n}+ Push'ga javob bermaganlarga.", f"🧊 Только тем, кто не ответил на {cold_n}+ Пушей."))
     if aud["pool"] > n:
-        info.append(r.L(f"Mos keladi: {aud['pool']} ta, bir martada — {n} ta (qolgani keyingi safar).",
-                        f"Подходит: {aud['pool']}, за раз — {n} (остальные в следующий раз)."))
+        info.append(r.L(f"Mos keladi: {aud['pool']} ta, bir martada — {n} ta (🔢 Soni — ⚙️ Push sozlamalarida; "
+                        "qolgani keyingi safar).",
+                        f"Подходит: {aud['pool']}, за раз — {n} (🔢 Количество — в ⚙️ настройках Пуша; остальные "
+                        "в следующий раз)."))
     dn, dm = ctx.pusher.drip()
     if n and dn:
         info.append(r.L(f"⏱ Bo'lib: {dm} daqiqada {dn} tadan", f"⏱ Частями: по {dn} каждые {dm} мин"))
     if sk:
         info.append(r.L("O'tkazildi: ", "Пропущено: ") + sk)
     if aud.get("capped"):
-        info.append(r.L(f"⚠️ CRM ro'yxatni {LIST_MAX} tagacha beradi — undan eskilari ko'rinmadi.",
-                        f"⚠️ CRM отдаёт список до {LIST_MAX} — более старые не видны."))
+        info.append(r.L(f"⚠️ CRM bitta ro'yxatda {LIST_MAX} tagacha beradi — statuslar bo'yicha yig'ildi, lekin "
+                        "eng eskilari baribir ko'rinmadi.",
+                        f"⚠️ CRM отдаёт до {LIST_MAX} в списке — собрано по статусам, но самые старые всё равно "
+                        "не видны."))
     rows = [[(r.L("✅ Boshlash", "✅ Начать"), f"xs:{slot}:go")]] if n else []
     rows += ui.grid([(r.L(*SLOT_GO[k]), f"xs:{k}") for k in SLOT_ICON if k != slot], 2)
     rows.append(nav(r, "u"))
@@ -498,6 +511,9 @@ def _run_job(ctx, r: Req, slot: str) -> None:
                    + ("остановлен" if res["status"] == "stopped" else "завершён") + f": {v['sent']}/{v['total']}")]
         if v["failed"]:
             lines.append(L(f"✖️ Yuborilmadi: {v['failed']}", f"✖️ Не отправлено: {v['failed']}"))
+        if v.get("gone"):
+            lines.append(L(f"🚫 Chatni o'chirgan / bloklagan — o'tkazildi: {v['gone']}",
+                           f"🚫 Удалили чат / заблокировали — пропущено: {v['gone']}"))
         if v["skipped"]:
             lines.append(L(f"⏭ Gaplashib qolgani uchun o'tkazildi: {v['skipped']}",
                            f"⏭ Пропущено — заговорили: {v['skipped']}"))
@@ -734,14 +750,12 @@ async def crm_link(ctx, r: Req):
              "🔐 PIN — " + (r.L("✅ eslab qolingan (bot o'zi kiritadi)", "✅ запомнен (бот вводит сам)") if saved else
                            r.L("hali yo'q — birinchi kirishda so'raladi va eslab qolinadi",
                                "пока нет — спросит при первом входе и запомнит"))]
-    lines += _mirror_lines(ctx, r)
     hint = [r.L("<i>🔐 Kirishni tekshirish — bot CRM'ga kirib ko'radi. PIN so'ralsa, shu chatga yozasiz — bot uni "
                 "eslab qoladi.</i>",
                 "<i>🔐 Проверить вход — бот войдёт в CRM. Если спросит PIN — напишете сюда, бот его запомнит.</i>")]
     rows = ui.grid([(f"🤖 {r.L('CRM boti', 'Бот CRM')}", "xb"), (f"📲 {r.L('Akkaunt', 'Аккаунт')}", "xa")])
     rows.append([(f"🔐 {r.L('Kirishni tekshirish', 'Проверить вход')}", "xk:chk")]
                 + ([(f"🗑 {r.L('PIN unutilsin', 'Забыть PIN')}", "xk:pf")] if saved else []))
-    rows.append([(f"👥 {r.L('Sherik CRM', 'CRM партнёра')}", "xm")])
     rows.append(nav(r, "s"))
     return ui.join(title("🔗", "CRM", r.L("📣 Push va 📎 Shablonlar CRM'ga shu orqali kiradi",
                                           "📣 Пуш и 📎 Шаблоны входят в CRM через это")), "", card(lines), card(hint)), \
@@ -758,8 +772,8 @@ async def account(ctx, r: Req):
         ui.view(r, "xa")
     cur = None if cp.unset() else cp.account()
     lines = [r.L("📣 Push, 📎 Shablonlar va ⏱ Avto-dojim sizda shu akkaunt orqali ishlaydi: CRM shu akkauntda ochiladi. "
-                 "Har sherik o'zinikini tanlaydi.", "📣 Пуш, 📎 Шаблоны и ⏱ Авто-дожим у вас работают через этот "
-                 "аккаунт: CRM открывается в нём. Каждый партнёр выбирает свой."),
+                 "Har kim o'zinikini tanlaydi.", "📣 Пуш, 📎 Шаблоны и ⏱ Авто-дожим у вас работают через этот "
+                 "аккаунт: CRM открывается в нём. Каждый выбирает свой."),
              f"{r.L('Hozir', 'Сейчас')}: <b>{_acc_line(ctx, r)}</b>"]
     rows = [[(("✅ " if a == cur else "⚪ ") + ("🟢 " if online else "🔴 ") + name.removeprefix("📲 ")[:40], f"xa:s:{a}")]
             for a, name, online in _accounts(ctx, r)]
@@ -791,7 +805,7 @@ async def bot_set(ctx, r: Req):
 
 
 def _check_job(ctx, r: Req, acc: int | None = None, bot: str | None = None) -> None:
-    """🔐 CRM'ga kirib ko'rish (PIN so'ralsa — shu chatga, keyin bot uni eslab qoladi). bot — 👥 sherik CRM'i."""
+    """🔐 CRM'ga kirib ko'rish (PIN so'ralsa — shu chatga, keyin bot uni eslab qoladi)."""
     acc = ctx.crm_pusher.account() if acc is None else acc
     chat, lang, uid = r.chat_id, r.lang, r.uid
     name = _acc_name(ctx, r, acc).removeprefix("📲 ") + (f" · @{bot}" if bot else "")
@@ -800,23 +814,16 @@ def _check_job(ctx, r: Req, acc: int | None = None, bot: str | None = None) -> N
     async def job():
         try:
             s = ctx.crm.session(acc, pin_asker(ctx, chat, uid, lang, name), bot=bot)
-            if bot:                                        # 👥 sherik CRM'i — shablon papkalari
-                folders = await s.folders()
-                text = L(f"✅ {name}: sherik CRM'iga kirildi ({len(folders)} ta papka). Endi 📎 Shablonlar'ga qo'shgan "
-                         "shablonlaringiz u yerga ham qo'shiladi. Oldingilarini — 👥 → 📤 Hammasini ko'chirish.",
-                         f"✅ {name}: вход в CRM партнёра есть (папок: {len(folders)}). Теперь шаблоны из 📎 Шаблоны "
-                         "добавляются и туда. Прежние — 👥 → 📤 Скопировать все.")
-            else:
-                folder = await s.ensure_folder(PUSH_FOLDER)
-                tpls = await s.templates(folder)
-                rows = await s.chats("all")
-                sts = await s.statuses()
-                text = L(f"✅ {name}: CRM'ga kirildi. «{folder}» papkasida {len(tpls)} ta Push shabloni, ro'yxatda "
-                         f"{len(rows)} ta chat, {len(sts)} ta lid statusi.",
-                         f"✅ {name}: вход в CRM есть. В папке «{folder}» шаблонов Пуша: {len(tpls)}, чатов в списке: "
-                         f"{len(rows)}, статусов лидов: {len(sts)}.")
-                if len(rows) >= LIST_MAX:
-                    text += L(f" (CRM bir ro'yxatda {LIST_MAX} tagacha beradi.)", f" (CRM отдаёт в списке до {LIST_MAX}.)")
+            folder = await s.ensure_folder(PUSH_FOLDER)
+            tpls = await s.templates(folder)
+            rows = await s.chats("all")
+            sts = await s.statuses()
+            text = L(f"✅ {name}: CRM'ga kirildi. «{folder}» papkasida {len(tpls)} ta Push shabloni, ro'yxatda "
+                     f"{len(rows)} ta chat, {len(sts)} ta lid statusi.",
+                     f"✅ {name}: вход в CRM есть. В папке «{folder}» шаблонов Пуша: {len(tpls)}, чатов в списке: "
+                     f"{len(rows)}, статусов лидов: {len(sts)}.")
+            if len(rows) >= LIST_MAX:
+                text += L(f" (CRM bir ro'yxatda {LIST_MAX} tagacha beradi.)", f" (CRM отдаёт в списке до {LIST_MAX}.)")
             if ctx.crm.pin_saved(acc, bot):
                 text += L(" 🔐 PIN eslab qolingan — keyingi safar bot o'zi kiritadi.",
                           " 🔐 PIN запомнен — дальше бот введёт его сам.")
@@ -829,12 +836,11 @@ def _check_job(ctx, r: Req, acc: int | None = None, bot: str | None = None) -> N
     ui.bg(job())
 
 
-# ───────────────────────── 👥 Sherik CRM'i (egasi, 2026-12-09: «man shablon qo'shsam, u nargi botdan foydalanayotgan
-# xodimning CRM'ida ham qo'shilsin»; keyin: «sherigimni ham ulasam, mandagi shablonlar unga ham o'tsin» — sherik o'sha
-# CRM botiga boshqa Telegram akkaunt bilan kiradi, bazasi alohida; «biz o'zimizga o'zimiz xo'jayinmiz» — «xodim» emas).
-# 📎 Shablonlar'ga qo'shilgan shablon sherik CRM'ida ham o'sha nomli papkaga qo'shiladi (uning «Мои» bo'limi); ✏️ nomi va
-# 🗑 o'chirish ham u yerda takrorlanadi; 📤 — oldin qo'shilganlarini bir marta ko'chirish. 🤖 bot ko'rsatilmasa — bizning
-# CRM botimiz. Sherik akkaunti botga ulangan bo'lishi kerak (⚙️ → 📲 Akkauntlar). PIN — 🔐 da bir marta, keyin eslab qoladi.
+# ───────────────────────── 🔁 kim qo'shsa — ikkala CRM'ga (egasi, 2026-12-10: «sherik yozuvi kerak emas, undan ko'ra
+# kim shablon qo'shsa, ikkalasiga ham qo'shilsin»). 📎 Shablonlar'ga qo'shilgan (📥 guruhdan ko'chirilgan ham) shablon
+# boshqa egalarning CRM akkauntiga ham o'sha nomli papkaga qo'shiladi; ✏️ nomi va 🗑 o'chirish ham u yerda — qaysi tomonda
+# o'zgartirilsa ham. 📤 (📎 Shablonlar'da) — oldin qo'shilganlarini bir marta. Sozlash yo'q: akkauntlar — har egasining o'zi
+# (CrmPusher.accounts). PIN — har kim o'z akkauntida bir marta (🔐), keyin eslab qolinadi.
 _MLOCK = asyncio.Lock()
 _COPY = {"busy": False}
 
@@ -843,238 +849,111 @@ def _main_bot(ctx) -> str:
     return (ctx.db.get("crm_bot") or "").strip().lstrip("@")
 
 
-def _mbot(ctx) -> str:
-    """👥 sherik CRM'ining boti: alohida yozilmagan bo'lsa — bizniki."""
-    return (ctx.db.get("crm2_bot") or "").strip().lstrip("@") or _main_bot(ctx)
-
-
-def _is_self(ctx, acc: int, bot: str) -> bool:
-    """Umumiy akkaunt (⚙️ → 🔗 CRM → 📲, o'sha botda) — sherik emas: shablonlar o'ziga ikki marta qo'shilmasin."""
-    return bot.lower() == _main_bot(ctx).lower() and acc == ctx.crm_pusher.shared()
-
-
-def _pair(ctx) -> tuple[int, str] | None:
-    """(akkaunt, bot) — 👥 sherik CRM'i ulangan va yoqilgan bo'lsa."""
-    db = ctx.db
-    bot, acc = _mbot(ctx), (db.get("crm2_acc") or "").strip()
-    if not bot or not acc.lstrip("-").isdigit() or db.get("crm2_off") == "1" or _is_self(ctx, int(acc), bot):
-        return None
-    return int(acc), bot
-
-
-def _mirror(ctx) -> tuple[int, str] | None:
-    """Shablon qayerga takrorlanadi (botni kim ishlatayotganiga qarab): umumiy akkaunt egasi → 👥 sherik CRM'i;
-    sherik o'zi (uning akkaunti — 👥 dagisi) → umumiy akkaunt. Ikkalasi bir xil bo'lsa — hech qayerga."""
-    m = _pair(ctx)
-    if m is None:
-        return None
-    mine = ctx.crm_pusher.account()
-    if m[0] == mine and m[1].lower() == _main_bot(ctx).lower():
-        return ctx.crm_pusher.shared(), _main_bot(ctx)
-    return None if m[0] == mine else m
-
-
-def _mirror_lines(ctx, r: Req) -> list[str]:
-    m, db = _mirror(ctx), ctx.db
-    head = f"👥 {r.L('Sherik CRM', 'CRM партнёра')} — "
-    if m is None:
-        return [head + (r.L("⏸ to'xtatilgan", "⏸ на паузе") if db.get("crm2_acc") and db.get("crm2_off") == "1"
-                        else r.L("ulanmagan", "не подключён"))]
-    other = m[1].lower() != _main_bot(ctx).lower()
-    return [head + (f"@{h(m[1])} · " if other else "") + h(_acc_name(ctx, r, m[0]).removeprefix('📲 '))]
+def _targets(ctx) -> list[int]:
+    """Shablon yana qaysi akkauntlarga qo'shiladi: boshqa egalarning CRM akkauntlari."""
+    cp = ctx.crm_pusher
+    mine = cp.account()
+    return [a for a in cp.accounts() if a != mine]
 
 
 def _mnote(r: Req, err: str | None) -> str:
-    """👥 natijasi panel uchun: None — sherik CRM'i ulanmagan (hech narsa yozilmaydi)."""
+    """Ikkinchi CRM natijasi panel uchun: None — boshqa akkaunt yo'q (hech narsa yozilmaydi)."""
     if err is None:
         return ""
     if not err:
-        return r.L("👥 Sherik CRM'ida ham ✅", "👥 В CRM партнёра тоже ✅")
-    return "⚠️ " + r.L("👥 Sherik CRM'ida bo'lmadi: ", "👥 В CRM партнёра не вышло: ") + err.removeprefix("⚠️ ")
+        return r.L("🔁 Ikkinchi CRM'da ham ✅", "🔁 Во второй CRM тоже ✅")
+    return "⚠️ " + r.L("🔁 Ikkinchi CRM'da bo'lmadi: ", "🔁 Во второй CRM не вышло: ") + err.removeprefix("⚠️ ")
 
 
-async def _mirror_do(ctx, r: Req, fn, timeout: float = PREVIEW_WAIT) -> str | None:
-    m = _mirror(ctx)
-    if m is None:
-        return None
-    tok = NO_PIN.set(True)                             # sherik CRM'i PIN so'rasa — eslab qolingani; bo'lmasa xato
+async def _mirror_do(ctx, r: Req, acc: int, fn, timeout: float = PREVIEW_WAIT) -> str:
+    tok = NO_PIN.set(True)                             # u yerda PIN so'ralsa — eslab qolingani; bo'lmasa xato
     try:
-        s = ctx.crm.session(m[0], bot=m[1])
+        s = ctx.crm.session(acc)
         async with _MLOCK:
-            return await asyncio.wait_for(fn(s, m), timeout)
+            return await asyncio.wait_for(fn(s), timeout)
     except Exception as exc:
         return _crm_err(r, exc)
     finally:
         NO_PIN.reset(tok)
 
 
+async def _each(ctx, r: Req, jobs: list) -> str | None:
+    """[(akkaunt, fn)] — hammasi; -> None (hech narsa yo'q), "" (hammasi ✅) yoki birinchi xato."""
+    if not jobs:
+        return None
+    errs = [e for e in [await _mirror_do(ctx, r, acc, fn, t) for acc, fn, t in jobs] if e]
+    return errs[0] if errs else ""
+
+
 async def mirror_add(ctx, r: Req, folder: str, name: str, p: dict, src: str) -> str | None:
-    """📎 qo'shilgan shablon sherik CRM'iga ham. -> None (ulanmagan), "" (qo'shildi) yoki xato sababi."""
+    """📎 qo'shilgan shablon boshqa egalarning CRM'iga ham. -> None, "" (qo'shildi) yoki xato sababi."""
     if not src:
         return None
+    mine = ctx.crm_pusher.account()
 
-    async def go(s, m):
-        f = await s.ensure_folder(folder)
-        tid, _k = await _put(s, f, name, p)
-        ctx.db.run("INSERT OR REPLACE INTO crm_mirror(src, dst, folder, bot, acc_id, ts) VALUES(?,?,?,?,?,?)",
-                   (src, tid, f, m[1].lower(), m[0], int(time.time())))
-        return ""
-    return await _mirror_do(ctx, r, go, 300)
+    def job(acc):
+        async def go(s):
+            f = await s.ensure_folder(folder)
+            tid, _k = await _put(s, f, name, p)
+            ctx.db.run("INSERT OR REPLACE INTO crm_mirror(src, dst, folder, bot, acc_id, ts, src_acc) VALUES(?,?,?,?,?,?,?)",
+                       (f"{src}@{acc}", tid, f, _main_bot(ctx).lower(), acc, int(time.time()), mine))
+            return ""
+        return go
+    return await _each(ctx, r, [(acc, job(acc), 300) for acc in _targets(ctx)])
 
 
-def _mirror_row(ctx, src: str):
-    m = _mirror(ctx)
-    row = ctx.db.one("SELECT * FROM crm_mirror WHERE src=?", (src,)) if m is not None else None
-    return row if row is not None and row["bot"] == m[1].lower() and row["acc_id"] == m[0] else None
+def _links(ctx, tid: str) -> list[dict]:
+    """Shu shablonning boshqa CRM'lardagi nusxalari {acc, tid, folder, key} — qaysi tomonda qo'shilgan bo'lsa ham."""
+    cp = ctx.crm_pusher
+    mine, shared = cp.account(), cp.shared()
+    out = []
+    for row in ctx.db.all("SELECT * FROM crm_mirror WHERE src=? OR src LIKE ?", (tid, f"{tid}@%")):
+        if (row["src_acc"] or shared) == mine and row["acc_id"] != mine:          # bu yerdan qo'shilgan → u yerdagisi
+            out.append({"acc": row["acc_id"], "tid": row["dst"], "folder": row["folder"], "key": row["src"]})
+    for row in ctx.db.all("SELECT * FROM crm_mirror WHERE dst=? AND acc_id=?", (tid, mine)):
+        acc = row["src_acc"] or shared                                           # u yerdan qo'shilgan → asli
+        if acc != mine:
+            out.append({"acc": acc, "tid": row["src"].split("@")[0], "folder": row["folder"], "key": row["src"]})
+    return out
 
 
 async def mirror_rename(ctx, r: Req, src: str, name: str) -> str | None:
-    row = _mirror_row(ctx, src)
-    if row is None:
-        return None
-
-    async def go(s, _m):
-        t = next((x for x in await s.templates(row["folder"]) if x["id"] == row["dst"]), None)
-        if t is None:
-            return r.L("u yerda bu shablon topilmadi", "там этого шаблона нет")
-        await s.tpl_rename(t, name)
-        return ""
-    return await _mirror_do(ctx, r, go)
+    def job(x):
+        async def go(s):
+            t = next((y for y in await s.templates(x["folder"]) if y["id"] == x["tid"]), None)
+            if t is None:
+                return r.L("u yerda bu shablon topilmadi", "там этого шаблона нет")
+            await s.tpl_rename(t, name)
+            return ""
+        return go
+    return await _each(ctx, r, [(x["acc"], job(x), PREVIEW_WAIT) for x in _links(ctx, src)])
 
 
 async def mirror_off(ctx, r: Req, src: str) -> str | None:
-    row = _mirror_row(ctx, src)
-    if row is None:
-        return None
-
-    async def go(s, _m):
-        try:
-            await s.tpl_off(row["dst"])
-        except CrmError as exc:
-            if exc.status != 404:                      # u yerda allaqachon o'chirilgan — yaxshi
-                raise
-        ctx.db.run("DELETE FROM crm_mirror WHERE src=?", (src,))
-        return ""
-    return await _mirror_do(ctx, r, go)
+    def job(x):
+        async def go(s):
+            try:
+                await s.tpl_off(x["tid"])
+            except CrmError as exc:
+                if exc.status != 404:                  # u yerda allaqachon o'chirilgan — yaxshi
+                    raise
+            ctx.db.run("DELETE FROM crm_mirror WHERE src=?", (x["key"],))
+            return ""
+        return go
+    return await _each(ctx, r, [(x["acc"], job(x), PREVIEW_WAIT) for x in _links(ctx, src)])
 
 
 @screen("xm", "full")
 async def mirror_home(ctx, r: Req):
-    db, a = ctx.db, r.args
-    main = _main_bot(ctx)
-    if a and a[0] == "b":
-        ui.ask(r, "xm2bot", "xm")
-        cur = db.get("crm2_bot")
-        return ui.join(title("🤖", r.L("SHERIK CRM BOTI", "БОТ CRM ПАРТНЁРА")), "", card([
-            r.L("Sherigingiz CRM'ga boshqa bot orqali kirsa — o'sha botning username'ini yozing, masalan "
-                "<code>@crm2049bot</code>.", "Если партнёр входит в CRM через другой бот — напишите его username, "
-                "например <code>@crm2049bot</code>."),
-            r.L(f"Bizniki bilan bir xil bo'lsa (@{h(main)}) — pastdagi tugmani bosing.",
-                f"Если тот же, что у нас (@{h(main)}) — нажмите кнопку ниже.")]
-            + [r.L("Hozir: ", "Сейчас: ") + (f"@{h(cur)}" if cur else r.L("bizniki bilan bir xil", "тот же, что у нас"))])), \
-            kb([(f"🤖 {r.L('Bizniki bilan bir xil', 'Тот же, что у нас')}", "xm:bs")],
-               [(r.L("✖️ Bekor qilish", "✖️ Отмена"), "xm")])
-    if a and a[0] == "a":
-        cur = db.get("crm2_acc")
-        rows = [[(("✅ " if str(x) == cur else "⚪ ") + ("🟢 " if online else "🔴 ") + name.removeprefix("📲 ")[:40]
-                  + (r.L(" · bizniki", " · наш") if _is_self(ctx, x, _mbot(ctx)) else ""), f"xm:s:{x}")]
-                for x, name, online in _accounts(ctx, r)]
-        rows.append(nav(r, "xm"))
-        return ui.join(title("📲", r.L("SHERIK AKKAUNTI", "АККАУНТ ПАРТНЁРА")), "", card([
-            r.L("Sherigingiz CRM'ga qaysi Telegram akkaunt bilan kiradi? Shuni tanlang — shablonlar uning CRM'ida «Мои» "
-                "bo'limida ko'rinadi.", "С какого Telegram-аккаунта партнёр входит в CRM? Выберите его — шаблоны будут "
-                "у него в CRM в разделе «Мои»."),
-            r.L("Ro'yxatda yo'q bo'lsa — avval ⌂ Menyu → ⚙️ Sozlamalar → 📲 Akkauntlar orqali ulang.",
-                "Нет в списке — сначала подключите: ⌂ Меню → ⚙️ Настройки → 📲 Аккаунты.")])), kb(*rows)
-    if a and a[0] == "bs":
-        db.set("crm2_bot", "")
-        ui.WAIT.pop(r.uid, None)
-        ui.view(r, "xm")
-    if len(a) >= 2 and a[0] == "s" and a[1].lstrip("-").isdigit():
-        x = int(a[1])
-        if _is_self(ctx, x, _mbot(ctx)):
-            await ui.toast(ctx.bot, r.chat_id, r.L("⚠️ Bu — bot CRM'ga o'zi kiradigan akkaunt. Sherigingiznikini tanlang.",
-                                                   "⚠️ Это наш аккаунт, через него бот сам входит в CRM. Выберите аккаунт "
-                                                   "партнёра."))
-        elif any(x == y for y, _n, _o in _accounts(ctx, r)):
-            db.set("crm2_acc", a[1])
-        ui.view(r, "xm")
-    bot, acc = _mbot(ctx), (db.get("crm2_acc") or "").strip()
-    ok_acc = acc.lstrip("-").isdigit() and not _is_self(ctx, int(acc), bot)
-    if a and a[0] == "t" and bot and ok_acc:
-        db.set("crm2_off", "" if db.get("crm2_off") == "1" else "1")
-        ui.view(r, "xm")
-    elif a and a[0] in ("chk", "pf") and bot and ok_acc:
-        ui.view(r, "xm")
-        if a[0] == "pf":
-            ctx.crm.pin_forget(int(acc), bot)
-            await ui.toast(ctx.bot, r.chat_id, r.L("🗑 PIN unutildi — keyingi kirishda so'raladi",
-                                                   "🗑 PIN забыт — спросит при следующем входе"))
-        else:
-            _check_job(ctx, r, int(acc), bot)
-            await ui.toast(ctx.bot, r.chat_id, r.L("⏳ Sherik CRM'iga kirib ko'ryapman — natija shu chatga keladi",
-                                                   "⏳ Пробую войти в CRM партнёра — результат придёт сюда"))
-    elif a and a[0] == "all":
-        ui.view(r, "xm")
-        if _COPY["busy"]:
-            await ui.toast(ctx.bot, r.chat_id, r.L("⏳ Ko'chirish ketyapti — tugasa natija shu chatga keladi",
-                                                   "⏳ Копирование идёт — результат придёт сюда"))
-        elif _mirror(ctx) is not None:
-            _copy_job(ctx, r)
-            await ui.toast(ctx.bot, r.chat_id, r.L("⏳ Shablonlarni ko'chiryapman — tugasa natija shu chatga keladi",
-                                                   "⏳ Копирую шаблоны — результат придёт сюда"))
-    m = _mirror(ctx)
-    accn = next((n.removeprefix("📲 ") for x, n, _o in _accounts(ctx, r) if str(x) == acc), "") if acc else ""
-    saved = bool(bot and ok_acc) and ctx.crm.pin_saved(int(acc), bot)
-    done = ctx.db.scalar("SELECT COUNT(*) FROM crm_mirror WHERE bot=? AND acc_id=?", (m[1].lower(), m[0])) if m else 0
-    lines = [r.L("📎 Shablonlar'ga qo'shgan har bir shablon sherigingizning CRM'iga ham qo'shiladi — o'sha nomli papkaga. "
-                 "Nomini o'zgartirsangiz yoki o'chirsangiz — u yerda ham.", "Каждый шаблон из 📎 Шаблоны добавляется и в "
-                 "CRM партнёра — в папку с тем же названием. Переименуете или удалите — там тоже."),
-             r.L("📤 Hammasini ko'chirish — oldin qo'shilgan shablonlarni ham bir marta ko'chiradi.",
-                 "📤 Скопировать все — один раз перенесёт и шаблоны, добавленные раньше."),
-             "",
-             f"🤖 {r.L('CRM boti', 'Бот CRM')} — " + (f"@{h(bot)}" if bot else r.L("⚠️ ko'rsatilmagan", "⚠️ не указан"))
-             + ("" if db.get("crm2_bot") or not bot else r.L(" (bizniki bilan bir xil)", " (тот же, что у нас)")),
-             f"📲 {r.L('Akkaunt', 'Аккаунт')} — " + (h(accn) if accn and ok_acc else
-                                                    r.L("⚠️ bizniki — sherigingiznikini tanlang",
-                                                        "⚠️ наш — выберите аккаунт партнёра") if accn else
-                                                    r.L("⚠️ tanlanmagan", "⚠️ не выбран")),
-             "🔐 PIN — " + (r.L("✅ eslab qolingan", "✅ запомнен") if saved else
-                           r.L("hali yo'q — 🔐 Tekshirish'da bir marta so'raladi", "пока нет — спросит один раз в 🔐")),
-             (r.L("Holat — ✅ ishlayapti", "Состояние — ✅ работает") if m is not None else
-              r.L("Holat — ⏸ to'xtatilgan", "Состояние — ⏸ на паузе") if bot and ok_acc and db.get("crm2_off") == "1" else
-              r.L("Holat — ulanmagan", "Состояние — не подключён"))]
-    if m is not None:
-        lines.append(r.L(f"📤 Ko'chirilgan: {done} ta shablon", f"📤 Скопировано: {done} шабл."))
-    rows = ui.grid([(f"🤖 {r.L('CRM boti', 'Бот CRM')}", "xm:b"), (f"📲 {r.L('Akkaunt', 'Аккаунт')}", "xm:a")])
-    if bot and ok_acc:
-        rows.append([(f"🔐 {r.L('Kirishni tekshirish', 'Проверить вход')}", "xm:chk")]
-                    + ([(f"🗑 {r.L('PIN unutilsin', 'Забыть PIN')}", "xm:pf")] if saved else []))
-        if m is not None:
-            rows.append([(r.L("⏳ Ko'chiryapman…", "⏳ Копирую…") if _COPY["busy"] else
-                          f"📤 {r.L('Hammasini ko‘chirish', 'Скопировать все')}", "xm:all")])
-        rows.append([(r.L("⏸ To'xtatish", "⏸ Пауза") if m is not None else r.L("▶️ Yoqish", "▶️ Включить"), "xm:t")])
-    rows.append(nav(r, "xk"))
-    return ui.join(title("👥", r.L("SHERIK CRM'I", "CRM ПАРТНЁРА"), r.L("📎 shablonlar u yerga ham",
-                                                                      "📎 шаблоны и туда")), "", card(lines)), kb(*rows)
-
-
-@on_input("xm2bot", "full")
-async def mirror_bot_set(ctx, r: Req):
-    u = P.norm_username((r.text or "").strip())
-    if not u or not P.valid_username(u):
-        return r.L("⚠️ Username noto'g'ri — masalan @crm2049bot", "⚠️ Неверный username — например @crm2049bot")
-    ctx.db.set("crm2_bot", "" if u.lower() == _main_bot(ctx).lower() else u)    # bizniki — «bir xil»
-    ui.WAIT.pop(r.uid, None)
+    """Eski «👥 Sherik CRM» tugmasi (oldingi xabarlarda) — endi sozlash yo'q: 🔗 CRM."""
     r.args = []
-    return await mirror_home(ctx, r)
+    return await crm_link(ctx, r)
 
 
 def _copy_job(ctx, r: Req) -> None:
-    """📤 Bizning CRM'dagi hamma oddiy shablon (o'z papkalarimiz, «PUSH»siz) — sherik CRM'iga, o'sha nomli papkalarga.
-    Oldin ko'chirilgani (crm_mirror) qayta ko'chmaydi. Zanjir va albom — ko'chmaydi (CRM ularni bir bo'lakda bermaydi).
-    Shablon nomi va fayli faqat ko'chirish paytida xotirada (bazaga yozilmaydi)."""
-    m = _mirror(ctx)
+    """📤 O'z CRM'ingizdagi hamma oddiy shablon (o'z papkalaringiz, «PUSH»siz) — boshqa egalarning CRM'iga, o'sha nomli
+    papkalarga. Oldin ko'chirilgani (crm_mirror, qaysi tomondan bo'lsa ham) qayta ko'chmaydi. Zanjir va albom — ko'chmaydi
+    (CRM ularni bir bo'lakda bermaydi). Shablon nomi va fayli faqat ko'chirish paytida xotirada (bazaga yozilmaydi)."""
     chat, lang = r.chat_id, r.lang
     L = (lambda uz, ru: ru if lang == "ru" else uz)
     R2 = _LangR(lang)
@@ -1086,16 +965,14 @@ def _copy_job(ctx, r: Req) -> None:
         tok = NO_PIN.set(True)
         try:
             src = ctx.crm.session(ctx.crm_pusher.account())
-            had = {x["src"] for x in ctx.db.all("SELECT src FROM crm_mirror WHERE bot=? AND acc_id=?",
-                                                 (m[1].lower(), m[0]))}
             bad_row = 0
             for key, _label in await asyncio.wait_for(_tpl_folders(ctx), PREVIEW_WAIT):
                 async with _TLOCK:
                     items = await asyncio.wait_for(src.templates(key), PREVIEW_WAIT)
                 for t in items:
                     if not t.get("edit"):
-                        continue                               # jamoa/umumiy — sherikka o'zi ko'rinadi
-                    if t["id"] in had:
+                        continue                               # jamoa/umumiy — hammaga o'zi ko'rinadi
+                    if _links(ctx, t["id"]):
                         n["had"] += 1
                         continue
                     try:
@@ -1109,13 +986,13 @@ def _copy_job(ctx, r: Req) -> None:
                         continue
                     err = await mirror_add(ctx, R2, key, t["title"], p, t["id"])
                     if err is None:
-                        stop = L("👥 o'chirildi yoki to'xtatildi", "👥 отключён или на паузе")
+                        stop = L("ikkinchi CRM akkaunti yo'q", "второго аккаунта CRM нет")
                         break
                     if err:
                         n["bad"] += 1
                         why = why or err
                         bad_row += 1
-                        if bad_row >= 3:                       # ketma-ket 3 ta — sherik CRM'i ishlamayapti
+                        if bad_row >= 3:                       # ketma-ket 3 ta — u yerdagi CRM ishlamayapti
                             stop = err
                             break
                     else:
@@ -1126,11 +1003,11 @@ def _copy_job(ctx, r: Req) -> None:
         except Exception as exc:
             stop = _crm_err(R2, exc)
             if not isinstance(exc, CrmError):
-                log.exception("👥 hammasini ko'chirish")
+                log.exception("📤 hammasini ko'chirish")
         finally:
             NO_PIN.reset(tok)
             _COPY["busy"] = False
-        out = [L("📤 <b>Sherik CRM'iga ko'chirish</b>", "📤 <b>Копирование в CRM партнёра</b>"),
+        out = [L("📤 <b>Ikkinchi CRM'ga ko'chirish</b>", "📤 <b>Копирование во вторую CRM</b>"),
                L(f"✅ ko'chirildi: {n['ok']}", f"✅ скопировано: {n['ok']}")]
         if n["had"]:
             out.append(L(f"⏭ oldin ko'chirilgan: {n['had']}", f"⏭ уже были: {n['had']}"))
@@ -1421,8 +1298,8 @@ async def new_title(ctx, r: Req):
             if not cp.tpl(pid, other):
                 bad.append(st["why"] or L("hali ko'chirilmoqda", "ещё копируется"))
         if others:
-            await ctx.bot.send_message(chat, L("👥 Sherik CRM'iga ham ✅", "👥 В CRM партнёра тоже ✅") if not bad else
-                                       "⚠️ " + L("👥 Sherik CRM'iga ko'chmadi: ", "👥 В CRM партнёра не скопирован: ")
+            await ctx.bot.send_message(chat, L("🔁 Ikkinchi CRM'ga ham ✅", "🔁 Во вторую CRM тоже ✅") if not bad else
+                                       "⚠️ " + L("🔁 Ikkinchi CRM'ga ko'chmadi: ", "🔁 Во вторую CRM не скопирован: ")
                                        + bad[0].removeprefix("⚠️ ") + L(" — bot keyinroq o'zi qayta uradi.",
                                                                         " — бот повторит позже сам."))
     ui.bg(job())
@@ -1616,6 +1493,19 @@ async def tpl_home(ctx, r: Req):
             return r.L("⚠️ Ro'yxat eskirgan — 📎 Shablonlar'ni qaytadan oching",
                        "⚠️ Список устарел — откройте 📎 Шаблоны заново")
         return await _tpl_folder(ctx, r, i, *names[i], page=int(a[2]) if len(a) >= 3 and a[2].isdigit() else 0)
+    note = ""
+    if a and a[0] == "all":                              # 📤 oldin qo'shilganlarini ikkinchi CRM'ga
+        ui.view(r, "xt")
+        if not _targets(ctx):
+            note = r.L("⚠️ Ikkinchi CRM akkaunti yo'q — u botga ulanib, 📣 yoki 📎 ni bir marta ochsin",
+                       "⚠️ Второго аккаунта CRM нет — пусть он подключится к боту и откроет 📣 или 📎")
+        elif _COPY["busy"]:
+            note = r.L("⏳ Ko'chirish ketyapti — tugasa natija shu chatga keladi",
+                       "⏳ Копирование идёт — результат придёт сюда")
+        else:
+            _copy_job(ctx, r)
+            note = r.L("⏳ Shablonlarni ikkinchi CRM'ga ko'chiryapman — tugasa natija shu chatga keladi",
+                       "⏳ Копирую шаблоны во вторую CRM — результат придёт сюда")
     if len(a) >= 2 and a[0] == "t":
         return await _tpl_card(ctx, r, int(a[1]) if a[1].isdigit() else -1, a[2] if len(a) >= 3 else "")
     if len(a) >= 2 and a[0] == "c":
@@ -1628,7 +1518,12 @@ async def tpl_home(ctx, r: Req):
              r.L("👥 🌐 — jamoa va umumiy shablonlar (CRM'da hammaga ko'rinadi).",
                  "👥 🌐 — шаблоны команды и общие (в CRM видны всем)."),
              f"📲 {_acc_line(ctx, r)}",
+             r.L("🔁 Kim qo'shsa — ikkala CRM'ga ham qo'shiladi (✏️ nomi va 🗑 o'chirish ham). 📤 — oldin qo'shilganlarini "
+                 "bir marta ko'chiradi.", "🔁 Кто бы ни добавил — добавится в обе CRM (✏️ название и 🗑 удаление тоже). "
+                 "📤 — один раз перенесёт добавленные раньше."),
              r.L("<i>Push shablonlari bu yerda emas — 📣 Push'da.</i>", "<i>Шаблоны Пуша не здесь — в 📣 Пуш.</i>")]
+    if note:
+        lines.append(note)
     tok = NO_PIN.set(True)                               # ekran PIN kutib qolmasin — kerak bo'lsa ⚙️ → 🔗 CRM → 🔐
     try:
         got = await asyncio.gather(asyncio.wait_for(_tpl_folders(ctx), PREVIEW_WAIT), all_sections(ctx, shared=True),
@@ -1650,6 +1545,9 @@ async def tpl_home(ctx, r: Req):
         rows += ui.grid([(f"{sec_label(r, key, name)[:26]} · {len(items)}", f"xt:c:{i}")
                          for i, (key, name, items) in enumerate(shared)])
     rows.append([(r.L("➕ Yangi papka", "➕ Новая папка"), "xt:n"), (r.L("📥 Guruhdan", "📥 Из группы"), "xi")])
+    if _targets(ctx):
+        rows.append([(r.L("⏳ Ko'chiryapman…", "⏳ Копирую…") if _COPY["busy"] else
+                      r.L("📤 Hammasini ikkinchi CRM'ga", "📤 Все во вторую CRM"), "xt:all")])
     rows.append(nav(r))
     return ui.join(head, "", card(lines)), kb(*rows)
 

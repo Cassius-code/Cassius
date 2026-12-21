@@ -142,7 +142,7 @@ class _Rows(HTMLParser):
     bizniki). Oxirgi xabarning qisqa ko'rinishi faqat ⏱ Avto-dojim so'rasa olinadi (pv=True): egasining matni bilan
     solishtiriladi va tashlab yuboriladi — hech qayerga yozilmaydi (egasi, 2026-12-09: «faqat shu matnni ko'rishi kerak»).
     Lid kodi (CRM'dagi «код» — ⏱ «✅ Yuborildi» xabari va bosh menyu uchun) — faqat xotirada. Ism, raqam, teglar
-    o'qilmaydi."""
+    o'qilmaydi. «gone» — lid chatni o'chirgan yoki bloklagan (CRM'ning data-gone belgisi; xabar unga yetmaydi)."""
 
     SKIP = {"tagx", "pk", "un", "pinb"}                     # teglar, belgilar — matn emas
 
@@ -167,7 +167,9 @@ class _Rows(HTMLParser):
             except ValueError:
                 unread = 0
             self.cur = {"chat": d["data-chat"], "at": _ts(d.get("data-at")), "unread": unread,
-                        "pinned": "data-pinned" in d, "out": False, "code": d.get("data-code", "").strip()[:40]}
+                        "pinned": "data-pinned" in d, "out": False, "code": d.get("data-code", "").strip()[:40],
+                        # lid chatni o'chirgan yoki botni bloklagan — CRM shunday belgilaydi (xabar yetmaydi)
+                        "gone": bool(d.get("data-gone"))}
             if self.want_pv:
                 self.cur.update(pv="", pvb="")
             self.span = self.skip = self.bold = 0

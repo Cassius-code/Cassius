@@ -17,7 +17,7 @@ bo'limida» (2026-12-09).
   📥 guruhdan ko'chirish (pastda, «📎 Shablonlar» va «📥 Guruhdan» bo'limlari).
 - **⏱ Avto-dojim** — CRM'da lidga o'z matningizni yozasiz → bot N daqiqadan keyin shablon yuboradi → javob bo'lmasa —
   yana matn (pastda, «⏱ Avto-dojim» bo'limi).
-- **⚙️ Sozlamalar:** 🔗 CRM (CRM boti, akkaunt, 🔐 kirishni tekshirish va eslab qolingan PIN, 👥 Sherik CRM — 📣 Push ham,
+- **⚙️ Sozlamalar:** 🔗 CRM (CRM boti, akkaunt, 🔐 kirishni tekshirish va eslab qolingan PIN — 📣 Push ham,
   📎 Shablonlar ham, ⏱ Avto-dojim ham shu orqali),
   📲 Akkauntlar (Telegram akkauntlarini ulash; CRM qaysi biri orqali — ⚙️ → 🔗 CRM → 📲 Akkaunt),
   🤝 Sheriklar (hammamiz 👑 xo'jayin: yangi sherik — kontakt, @username yoki ID, daraja so'ralmaydi; eski darajasi
@@ -480,18 +480,18 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
   hech qanday PIN so'ramadi»). Botni kim ishlatsa, CRM o'shaning akkauntida ochiladi — 📣 Push, 📎 Shablonlar,
   ⏱ Avto-dojim, 🔐 tekshirish va PIN ham. Asosiy egasi — umumiy akkaunt (u kimning Telegram'i bo'lsa, o'sha; bo'lmasa —
   sozlamadagi birinchi egasi). Sherik — o'zi 📲 da tanlagani → bo'lmasa botga ulangan o'z Telegram akkaunti (u botga
-  qaysi akkauntdan yozsa) → bo'lmasa 👥 Sherik CRM akkaunti (o'sha CRM boti). Hech biri topilmasa — Push **boshlanmaydi**
+  qaysi akkauntdan yozsa) → bo'lmasa eski sozlamadagi ikkinchi akkaunt (`crm2_acc`). Hech biri topilmasa — Push **boshlanmaydi**
   («⚠️ Sizning CRM akkauntingiz tanlanmagan — ⚙️ → 🔗 CRM → 📲 Akkaunt»): boshqaning akkauntidan ketib qolmasin.
   - **📣 Push bir vaqtda** — har akkauntniki alohida ketadi (biri ikkinchisini kutmaydi); ⏹ — faqat o'zinikini
     to'xtatadi; jonli son, 🧾 natija va «Oldi» soni — har kimniki o'zi (`crm_runs.acc_id`).
   - **📚 Push ro'yxati umumiy** — №, ⛓ zanjir, 🏷 statuslar va ⚙️ sozlamalar bitta. ➕ Yangi Push — avval o'zingizning
-    CRM'ingizga, keyin sheriklarning CRM'iga ham («👥 Sherik CRM'iga ham ✅» yoki sababi). Shabloni CRM'ingizda yo'q
+    CRM'ingizga, keyin sheriklarning CRM'iga ham («🔁 Ikkinchi CRM'ga ham ✅» yoki sababi). Shabloni CRM'ingizda yo'q
     Push (oldin qo'shilgan yoki sherik CRM'i keyin ulangan) — 📣 ochilganda bot o'zi ko'chiradi: sherik CRM'idagi
     nusxasidan, o'sha nom va fayl bilan («⏳ N ta Push sizning CRM'ingizga ko'chirilmoqda»; bo'lmasa — sababi, 2 daqiqadan
     keyin o'zi qayta uradi). Nomi va fayli faqat ko'chirish paytida xotirada.
   - **⏱ Avto-dojim** — bot hamma sheriklarning akkauntlarini navbat bilan kuzatadi; har kim faqat o'z qoidalarini
     ko'radi; «✅ Yuborildi» — o'sha akkaunt egasiga.
-  - **📎 / 👥** — kim qo'shsa, ikkinchisiga: egasi qo'shsa — 👥 sherik CRM'iga, sherik qo'shsa — umumiy akkauntga.
+  - **📎 🔁** — kim qo'shsa, ikkinchisiga ham (pastda, «🔁 Shablon — ikkala CRM'ga»).
 - **🔐 Kirishni tekshirish** — CRM'ga kirib ko'radi: «PUSH» papkasidagi shablonlar, chatlar va lid statuslari soni.
   Yangi qurilmaga CRM PIN so'rasa — bot shu chatda so'raydi (xabar darhol o'chadi), qurilma kaliti
   `crm_key:<akkaunt>`. Ekranlar (🏷, ☀️ hisob, 📎) PIN kutmaydi: CRM'ga kirib bo'lmasa — sababi,
@@ -502,20 +502,18 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
   💾 zaxira nusxadan PIN o'qib bo'lmaydi, token o'zgarsa — qaytadan so'raladi). Eslab qolingani to'g'ri kelmasa
   (CRM'da PIN o'zgargan) — unutiladi va egasidan so'raladi (sababi bilan). 🔗 CRM'da: «🔐 PIN — ✅ eslab qolingan» va
   «🗑 PIN unutilsin».
-- **👥 Sherik CRM** (egasi: «man shablon qo'shsam, u nargi botdan foydalanayotgan xodimning CRM'ida ham qo'shilsin»;
-  keyin: «sherigimni ham ulasam, mandagi shablonlar unga ham o'tsin» — sherik o'sha CRM botiga boshqa Telegram akkaunt
-  bilan kiradi, bazasi alohida). 🤖 CRM boti — odatda bizniki bilan bir xil («🤖 Bizniki bilan bir xil»); boshqa bot
-  bo'lsa — username'i. 📲 akkaunt — sherikning o'z Telegram akkaunti (botga ⚙️ → 📲 Akkauntlar orqali ulangan bo'lishi
-  kerak; bot CRM'ga o'zi kiradigan akkauntni tanlab bo'lmaydi — «· bizniki»), 🔐 bir marta tekshirish (PIN eslab
-  qolinadi). Keyin 📎 Shablonlar'ga qo'shilgan (📥 guruhdan ko'chirilgan ham) har shablon sherik CRM'ida ham o'sha nomli
-  papkaga qo'shiladi (uning «Мои» bo'limi); ✏️ nomi va 🗑 o'chirish u yerda ham takrorlanadi. Natija shu ekranda:
-  «👥 Sherik CRM'ida ham ✅» yoki sababi (bizning CRM'ga baribir qo'shiladi). ⏸ — vaqtincha to'xtatish.
-  **📤 Hammasini ko'chirish** — oldin qo'shilgan shablonlarni ham bir marta ko'chiradi: o'z papkalarimizdagi (📣 «PUSH»siz)
-  o'zimizning shablonlar — o'sha nomli papkalarga, fayli bilan (fayl CRM sahifasi ko'rsatgan manzildan olinadi). Zanjir va albom ko'chmaydi (CRM ularni bir bo'lakda
-  bermaydi — CRM'da qo'lda), jamoa/umumiy shablonlar — sherikka o'zi ko'rinadi. Natija shu chatga: ✅ ko'chirildi,
-  ⏭ oldin ko'chirilgan, ⛓ zanjir/albom, 📦 50 MB dan katta, ✖️ bo'lmadi (sababi bilan; ketma-ket 3 ta bo'lmasa —
-  to'xtaydi, qayta bosilsa qolganidan davom etadi). Qayta bosilsa hech narsa ikki marta ko'chmaydi. Bazada faqat ikki
-  shablon ID'si bog'lanadi (`crm_mirror`); nom va fayl faqat ko'chirish paytida xotirada.
+- **🔁 Shablon — ikkala CRM'ga** (egasi, 2026-12-10: «sherik yozuvi kerak emas, undan ko'ra kim shablon qo'shsa,
+  ikkalasiga ham qo'shilsin»). Sozlash yo'q: «👥 Sherik CRM» bo'limi olib tashlandi (eski xabardagi tugmasi 🔗 CRM'ni
+  ochadi). Kim 📎 Shablonlar'ga qo'shsa (📥 guruhdan ko'chirilgan ham) — o'z CRM'iga va boshqa egalarning CRM'iga ham
+  (har kimning o'z akkaunti — yuqorida), o'sha nomli papkaga; ✏️ nomi va 🗑 o'chirish ham ikkala tomonda (qaysi tomonda
+  qo'shilgan bo'lsa ham). Natija shu ekranda: «🔁 Ikkinchi CRM'da ham ✅» yoki sababi (o'z CRM'ga baribir qo'shiladi).
+  **📤 Hammasini ikkinchi CRM'ga** (📎 Shablonlar ekranida, ikkinchi egasi bo'lsa) — oldin qo'shilgan shablonlarni bir
+  marta ko'chiradi: o'z papkalarimizdagi (📣 «PUSH»siz) o'zimizning shablonlar — o'sha nomli papkalarga, fayli bilan
+  (fayl CRM sahifasi ko'rsatgan manzildan olinadi). Zanjir va albom ko'chmaydi (CRM ularni bir bo'lakda bermaydi —
+  CRM'da qo'lda), jamoa/umumiy shablonlar — ikkalasiga o'zi ko'rinadi. Natija shu chatga: ✅ ko'chirildi, ⏭ oldin
+  ko'chirilgan, ⛓ zanjir/albom, 📦 50 MB dan katta, ✖️ bo'lmadi (sababi bilan). Qayta bosilsa hech narsa ikki marta
+  ko'chmaydi. Bazada faqat ikki shablon ID'si bog'lanadi (`crm_mirror`, `src_acc` — asli qaysi akkauntda); nom va fayl
+  faqat ko'chirish paytida xotirada.
 
 1. **⚙️ Push sozlamalari** — 🔢 bir martada nechta (0 — hammasiga), ⚡ tezlik, ⏱ bo'lib yuborish, ⏳ jim turgan,
    🔁 takror (kamida 3 soat), 🗓 davr (7 / 14 / 30 / 60 kun, hammasi yoki 📆 sana oralig'i), ⛓ zanjir (yoqilgan),
@@ -543,8 +541,10 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
    - **FD'dagi lidga — yo'q** (stavka ketayotgan payt; egasi: «stavka ketayotgan payti lidga nimadir ketib qolmasligi
      kerak»). CRM'ning FD papkasi har safar tekshiriladi;
    - **bugun kelgan yangi lidga — o'sha kuni yo'q** (egasi: «bugun yangi lid kelsa u birinchi FD'da turadi va bizga
-     o'tgan payti FD tarixi menda ko'rinadi»): chat CRM ro'yxatida bugun birinchi marta ko'ringan yoki bugun FD'da
-     bo'lgan bo'lsa — ertadan oddiy lid. Bot buni o'zi kuzatadi (⏱ fon har 10 daqiqada ro'yxatni ko'radi; bazada faqat
+     o'tgan payti FD tarixi menda ko'rinadi»): chat CRM ro'yxatida bugun yakka o'zi birinchi marta ko'ringan yoki bugun
+     FD'da bo'lgan bo'lsa — ertadan oddiy lid. Boshqa operatordan to'da bo'lib ko'chib kelgan chatlar (o'rin bosish) —
+     yangi lid emas (egasi, 2026-12-21: «boshqa operatorning lidlari menga o'tadi … bot ularni yangi lid deb Push
+     yubormayapti»). Bot buni o'zi kuzatadi (⏱ fon har 10 daqiqada ro'yxatni ko'radi; bazada faqat
      chat ID va vaqt — `crm_seen`). Bot birinchi marta ishga tushganda kechagacha yozishganlar — eski lid;
    - **⛓ zanjir** (yoqilgan; egasi: «doimiy zanjir — birinchisiga javob bergan lid jim bo'lib qolib ketishi mumkin»):
      har lid navbatdagi Push'ni oladi — №1 ni olgan keyingi safar №2 ni, keyin №3 ni. Javob yozgan lid ham zanjirda
@@ -558,8 +558,18 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
   shablonning ikkala tili (`text_ru`, `text_uz`) — aynan siz yozgan matn, shuning uchun lid tili adashib o'zgartirilgan
   bo'lsa ham o'sha matn ketadi. CRM bir yuborish yo'lini rad etsa (409/422 — masalan «Переводить мои ответы» sozlamasi
   boshqacha bo'lsa), bot boshqa yo'l bilan qayta yuboradi (ovozli — tilsiz) va keyingi chatlarga ishlagan yo'lni oladi.
-- **Xato bo'lsa:** CRM'ning o'z sababi ko'rsatiladi («CRM rad etdi: … (409)»). Ketma-ket 3 ta chatga yuborilmasa — Push
-  to'xtaydi («3 ta ketma-ket, to'xtatildi»). Akkauntda shu Push shabloni bo'lmasa — «➕ Yangi Push» bilan qayta qo'shing.
+- **Chatni o'chirgan / bloklagan lid** (egasi, 2026-12-21: «ba'zi lidlar chatni o'chirib yuboradi — CRM «xabar
+  ketmaydi» deb belgilaydi, bot tanimayapti»): CRM ro'yxatidagi shu belgi (`data-gone`) o'qiladi — Push ketmaydi
+  («chatni o'chirgan / bloklagan — N»). CRM bitta chatga yubormasa (403/404/410 — o'chirilgan, boshqa operatorda) —
+  Push to'xtamaydi, qolganlariga ketadi; o'sha chat 1 kun qayta urinilmaydi («CRM kecha-bugun yubormagan»;
+  `crm_seen.dead_ts`). 20 ta chat ketma-ket rad etsa — to'xtaydi.
+- **Ommaviy ko'chirish — suhbat emas** (egasi, 2026-12-21: «ertalab chatlar mendan boshqa operatorga o'tdi, qaytarib
+  oldim — endi 110 tasi «hozir gaplashayotgan» bo'lib qoldi»): kamida 8 ta chatning oxirgi vaqti 90 soniya ichida
+  bo'lsa — bu ko'chirish (boshqa operatorga o'tdi/qaytdi, o'rin bosish), suhbat emas. Bunday chatlarga oxirgi
+  **haqiqiy** yozishma vaqti olinadi (bot uni ⏱ fonda kuzatib boradi — `crm_seen.talk_at`), tasdiqlashda «🔀 N ta chat
+  birdaniga ko'chgan». Botning o'z Push'i (u ham ketma-ket ketadi) bunga kirmaydi.
+- **Xato bo'lsa:** CRM'ning o'z sababi ko'rsatiladi («CRM rad etdi: … (409)»). CRM'ning umumiy xatosi ketma-ket 3 ta
+  bo'lsa — Push to'xtaydi («3 ta ketma-ket, to'xtatildi»). Akkauntda shu Push shabloni bo'lmasa — «➕ Yangi Push» bilan qayta qo'shing.
 - **Yozishmalar o'qilmaydi:** chat ochilmaydi, «прочитано» bo'lmaydi; ro'yxatdan faqat chat ID, oxirgi xabar vaqti va
   o'qilmaganlar soni olinadi (ism, xabar, raqam — yo'q). Yuborish — xodim shablonni chatga yuborgandagidek
   (`/chats/<chat>/catalog/send`), har Push+chat o'z kaliti bilan (CRM bir xil kalitni ikki marta yubormaydi).
@@ -567,9 +577,11 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
   Oxirgi xabar bizning Push bo'lsa — Push'dan oldingi vaqt olinadi.
 - **«RD boshi» yozuvi** (lid bizga o'tganda chat tepasida turadigan) o'qilmaydi — chat ochilmaydi. O'rniga yuqoridagi
   «bugun FD'da bo'lgan / bugun kelgan» qoidasi ishlaydi.
-- **300 nima:** CRM chatlar ro'yxatini bitta so'rovda eng ko'pi 300 ta (eng yangilari) qilib beradi. Bot har statusni
-  alohida so'raydi — status tanlansa, har statusdan 300 tagacha. Ro'yxat 300 ga yetsa — tasdiqlashda va natijada
-  ogohlantiradi (undan eskilari ko'rinmadi); yetmasa — hech narsa demaydi.
+- **300 nima:** CRM chatlar ro'yxatini bitta so'rovda eng ko'pi 300 ta (eng yangilari) qilib beradi. «Все» 300 ga
+  yetsa, bot qolganlarini har status ro'yxatidan (har biri yana 300 tagacha) yig'adi (egasi, 2026-12-21: «papkada nechta
+  lid borligini bilmayapman, hammasiga Push qila olmayapman»). Tasdiqlashda — «📋 CRM'dan olindi: N ta lid». Status
+  ro'yxati ham 300 ga yetsa — ogohlantiradi (eng eskilari ko'rinmadi). 🔢 Soni chegarasi kesgan bo'lsa — «Mos keladi:
+  N ta, bir martada — M ta».
 
 ## 📎 Shablonlar (alohida bo'lim)
 
@@ -605,8 +617,8 @@ Bosh menyudagi **📎 Shablonlar** — CRM'dagi oddiy shablonlar: chatda 📎 �
    - **🗑 O'chirish** — avval so'raydi («🗑 Ha, o'chirilsin» / «✖️ Yo'q»), keyin CRM'ning o'z «Удалить»i. Natija
      papka ekranida: «🗑 «nom» o'chirildi».
    - Jamoaning (o'zimizniki bo'lmagan) shablonini faqat ko'rish mumkin — kartada «🔒».
-4. **👥 Sherik CRM** ulangan bo'lsa (⚙️ → 🔗 CRM → 👥) — qo'shish, ✏️ nomi va 🗑 o'chirish sherik CRM'ida ham;
-   oldingilari — 👥 → 📤 Hammasini ko'chirish.
+4. **🔁 Ikkinchi egasi bo'lsa** — qo'shish, ✏️ nomi va 🗑 o'chirish uning CRM'ida ham; oldingilari — 📎 → 📤 Hammasini
+   ikkinchi CRM'ga.
 
 ## 📥 Guruhdan ko'chirish (📎 Shablonlar → 📥 Guruhdan)
 
