@@ -25,6 +25,7 @@ from .ui import Req, card, h, kb, nav, on_input, screen, title
 log = logging.getLogger("panel_crm")
 
 MAX_MEDIA = 20 * 1024 * 1024                    # Telegram bot API shundan kattasini yuklab bermaydi
+LOADING_AFTER = 0.4                             # CRM shundan uzoq o'ylasa — panelda darhol «⏳ …» (tugma ishladi)
 PREVIEW_WAIT = 60                               # ✅ Boshlashdan oldingi hisob CRM'dan shuncha soniyada kelmasa — xato
 KIND_UZ = {"voice": "🎤 ovozli", "round": "⭕ кружок", "video": "🎬 video", "photo": "🖼 rasm", "file": "📄 fayl",
            "text": "✏️ matn"}
@@ -188,6 +189,20 @@ async def _push_names(ctx, acc: int) -> None:
         log.info("📣 Push nomlari olinmadi (%s)", type(exc).__name__)
     finally:
         NO_PIN.reset(tok)
+
+
+async def _loading(ctx, r: Req, coro, text: str):
+    """CRM'dan uzoq olinadigan ekran: javob tez kelmasa, panel darhol «⏳ …» bo'ladi (egasi, 2026-12-21: «bot
+    knopkalari sekin javob beryapti») — tugmalar yashiriladi, ikkinchi marta bosilmaydi. Natija — coro'niki."""
+    task = asyncio.ensure_future(coro)
+    done, _ = await asyncio.wait({task}, timeout=LOADING_AFTER)
+    if not done and getattr(ctx, "bot", None) is not None:
+        try:
+            async with ui.lock(r.chat_id):
+                await ui.show(ctx.bot, r.chat_id, text, None)
+        except Exception:                                   # ko'rsatilmasa ham — natija baribir chiqadi
+            pass
+    return await task
 
 
 def _push_label(ctx, r: Req, p) -> str:
@@ -469,7 +484,9 @@ async def start(ctx, r: Req):
             f"<i>{_rule(ctx, r, slot)}</i>"]
     tok = NO_PIN.set(True)                                 # ekran PIN kutib qolmasin — kerak bo'lsa ⚙️ → 🔐 da
     try:
-        aud = await asyncio.wait_for(cp.preview(slot), PREVIEW_WAIT)
+        aud = await _loading(ctx, r, asyncio.wait_for(cp.preview(slot), PREVIEW_WAIT), ui.join(
+            title("🚀", r.L("PUSHNI TASDIQLANG", "ПОДТВЕРДИТЕ ПУШ")), "",
+            card(head + ["", r.L("⏳ CRM'dan lidlar olinmoqda…", "⏳ Получаю лидов из CRM…")])))
     except (CrmError, asyncio.TimeoutError) as exc:
         why = str(exc) if isinstance(exc, CrmError) else r.L("CRM javob bermadi", "CRM не ответил")
         return ui.join(title("🚀", r.L("PUSHNI TASDIQLANG", "ПОДТВЕРДИТЕ ПУШ")), "", card(head + ["", f"⚠️ {h(why)}",
@@ -1577,7 +1594,8 @@ async def rescan(ctx, r: Req):
     acc = cp.account()
     tok = NO_PIN.set(True)                                 # ekran PIN kutib qolmasin
     try:
-        v = await asyncio.wait_for(cp.rescan(acc), RESCAN_WAIT)
+        v = await _loading(ctx, r, asyncio.wait_for(cp.rescan(acc), RESCAN_WAIT), ui.join(
+            head, "", card([r.L("⏳ CRM'dagi hamma lid sanalmoqda…", "⏳ Считаю всех лидов в CRM…")])))
     except (CrmError, asyncio.TimeoutError) as exc:
         why = str(exc) if isinstance(exc, CrmError) else r.L("CRM javob bermadi", "CRM не ответил")
         return ui.join(head, "", card([f"⚠️ {h(why)}", r.L(*CRM_FIX)])), \

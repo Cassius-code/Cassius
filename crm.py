@@ -22,7 +22,9 @@ import hmac
 import json
 import logging
 import os
+import re
 import secrets
+import time
 import uuid
 from html.parser import HTMLParser
 from urllib.parse import quote, urljoin, urlsplit
@@ -35,6 +37,7 @@ PUSH_FOLDER = "PUSH"                       # Push shablonlari papkasi (oddiy sha
 KINDS = ("voice", "round", "video", "photo", "file", "text")
 TIMEOUT = 120                              # fayl yuklash uzoq bo'lishi mumkin
 LIST_MAX = 300                             # CRM chatlar ro'yxati bir so'rovda shuncha chatgacha beradi (sahifasi yo'q)
+SLOW_CALL = 2.0                            # shundan uzoq CRM so'rovi logga yoziladi (faqat yo'l, lid ma'lumoti yo'q)
 BIN_MAX = 50 * 1024 * 1024                 # 👁 shablon fayli shundan katta bo'lsa olinmaydi (Telegram bot yubora olmaydi)
 BIG = "fayl 50 MB dan katta — Telegram bot yubora olmaydi"
 REFUSED = (409, 422)                       # CRM: «bu matn shu holicha ketmaydi» (chats.js) — til yo'li mos kelmadi
@@ -111,6 +114,14 @@ class CrmError(Exception):
 
 class NoChats(CrmError):
     """CRM'da birorta chat yo'q — shablonlar katalogini ochadigan chat yo'q."""
+
+
+def _short_path(path: str) -> str:
+    """Logga: yo'l (chat/shablon raqamlari «…») va faqat papka/status — lid ma'lumoti yozilmaydi."""
+    base, _, q = path.partition("?")
+    base = re.sub(r"/(?=[^/]*\d)[^/]+", "/…", base)
+    keep = [kv for kv in q.split("&") if kv.split("=")[0] in ("folder", "status") and not kv.endswith("=")]
+    return base + ("?" + "&".join(keep) if keep else "")
 
 
 class _Expired(Exception):
@@ -377,6 +388,7 @@ class CrmSession:
         self.origin = ""
         self.csrf = ""
         self.lock = asyncio.Lock()
+        self._gen = 0                                       # har muvaffaqiyatli kirishda +1: parallel so'rovlar bir marta kiradi
         self.ask_pin = None
         self.status_opts: list[tuple[str, str]] = []      # lid statuslari (kirganda chatlar sahifasidan)
         self._plain: dict[bool, object] = {}                # oxirgi marta CRM qabul qilgan til yo'li (matnli/matnsiz)
@@ -399,30 +411,45 @@ class CrmSession:
         self.csrf = ""
 
     async def sign_in(self) -> None:
-        await self.close()
-        self.s = self._session()
+        """Yangi seans alohida ochiladi va tayyor bo'lgachgina almashtiriladi — parallel so'rovlar hech qachon
+        yarim tayyor (yoki yo'q) seansga tushmaydi. Eski seans keyin yopiladi."""
+        ns = self._session()
         try:
             base = CP.clean(await CP.menu_url(self.client, self.bot))
             p = urlsplit(base)
-            self.origin = f"{p.scheme}://{p.netloc}"
+            origin = f"{p.scheme}://{p.netloc}"
             self._pin_used, self._pin_saved_tried = "", False
-            self.key = await CP.sign_in(self.s, self.client, self.bot, self.key, self._pin)
-        except CP.ProbeError as exc:
-            await self.close()
-            raise CrmError(str(exc)) from None
-        if self.on_key is not None:
-            self.on_key(self.key or "")
-        if self._pin_used and self.pins is not None:        # PIN to'g'ri keldi — eslab qolinadi
-            self.pins[1](self._pin_used)
-        async with self.s.get(self.origin + "/chats", allow_redirects=True) as r:
-            if "/auth/" in r.url.path:
+            self.key = await CP.sign_in(ns, self.client, self.bot, self.key, self._pin)
+            if self.on_key is not None:
+                self.on_key(self.key or "")
+            if self._pin_used and self.pins is not None:    # PIN to'g'ri keldi — eslab qolinadi
+                self.pins[1](self._pin_used)
+            async with ns.get(origin + "/chats", allow_redirects=True) as r:
+                if "/auth/" in r.url.path:
+                    raise CrmError("CRM kirgandan keyin ham kirish sahifasiga qaytardi")
+                html = await r.text(errors="ignore")
+        except BaseException as exc:
+            try:
+                await ns.close()
+            except Exception:
+                pass
+            if isinstance(exc, CP.ProbeError):
                 await self.close()
-                raise CrmError("CRM kirgandan keyin ham kirish sahifasiga qaytardi")
-            html = await r.text(errors="ignore")
+                raise CrmError(str(exc)) from None
+            if isinstance(exc, CrmError):
+                await self.close()
+            raise
+        old, self.s, self.origin = self.s, ns, origin
         self.csrf = CP._csrf(html)
         self.status_opts = parse_statuses(html) or self.status_opts
         if not self.csrf:
             await self._fresh_csrf()
+        self._gen += 1
+        if old is not None:
+            try:
+                await old.close()
+            except Exception:
+                pass
 
     async def _pin(self, note: str):
         saved = self.pins[0]() if self.pins is not None else ""
@@ -454,7 +481,10 @@ class CrmSession:
         elif data is not None:
             hdr["Content-Type"] = ctype or "application/octet-stream"
             kw["data"] = data
-        async with self.s.request(method, self.origin + path, headers=hdr, allow_redirects=False, **kw) as r:
+        s = self.s
+        if s is None:                                       # seans yopilgan — qayta kirish kerak
+            raise _Expired()
+        async with s.request(method, self.origin + path, headers=hdr, allow_redirects=False, **kw) as r:
             st, loc, got = r.status, r.headers.get("Location", ""), r.headers.get("Content-Type", "")
             if binary and st < 300 and (r.content_length or 0) > BIN_MAX:
                 raise CrmError(BIG, 413)
@@ -462,7 +492,7 @@ class CrmSession:
         if binary and st < 300:                              # shablon fayli (👁 ko'rish) — (baytlar, turi)
             return raw, got
         if binary and st in (301, 302, 303, 307, 308) and loc and "/auth/" not in loc:
-            async with self.s.get(urljoin(self.origin + path, loc)) as r:   # fayl boshqa manzildan beriladi
+            async with s.get(urljoin(self.origin + path, loc)) as r:   # fayl boshqa manzildan beriladi
                 if r.status >= 300:
                     raise CrmError(f"CRM faylni bermadi ({r.status})", r.status)
                 if (r.content_length or 0) > BIN_MAX:
@@ -484,19 +514,37 @@ class CrmSession:
         return body if text else j
 
     async def call(self, method: str, path: str, **kw):
+        t0 = time.monotonic()
+        try:
+            return await self._call(method, path, **kw)
+        finally:
+            took = time.monotonic() - t0
+            if took > SLOW_CALL:                           # qaysi so'rov sekin — keyin tuzatish uchun
+                log.info("CRM sekin: %s %s — %.1f s", method, _short_path(path), took)
+
+    async def _call(self, method: str, path: str, **kw):
         """So'rov; seans tugagan bo'lsa — bir marta qayta kirib, yana urinadi."""
+        import aiohttp
         async with self.lock:
             if self.s is None:
                 await self.sign_in()
+            gen = self._gen
         try:
             return await self._once(method, path, **kw)
         except _Expired:
             async with self.lock:
-                await self.sign_in()
+                if self._gen == gen or self.s is None:      # parallel so'rovdan biri allaqachon qayta kirgan bo'lsa — kirmaydi
+                    await self.sign_in()
             try:
                 return await self._once(method, path, **kw)
             except _Expired:
                 raise CrmError("CRM kirishni qabul qilmadi (seans)") from None
+        except (aiohttp.ClientError, RuntimeError):
+            async with self.lock:                           # parallel qayta kirish bo'layotgan bo'lsa — tugashini kutadi
+                replaced = self._gen != gen and self.s is not None
+            if not replaced:                                # seans almashmagan — haqiqiy tarmoq xatosi
+                raise
+            return await self._once(method, path, **kw)     # so'rov paytida boshqasi qayta kirdi (eski seans yopildi)
 
     # ------------------------------------------------------------ shablonlar
     async def folders(self) -> list[dict]:
@@ -602,7 +650,8 @@ class CrmSession:
         """Lid statuslari (qiymat, nomi) — CRM'dagi «Статус» filtri. Kirishda olinadi; bo'lmasa — qayta kiriladi."""
         if not self.status_opts:
             async with self.lock:
-                await self.sign_in()
+                if not self.status_opts:
+                    await self.sign_in()
         return list(self.status_opts)
 
     async def send_template(self, chat: str, tid: str, key: str, texts: bool = False) -> None:

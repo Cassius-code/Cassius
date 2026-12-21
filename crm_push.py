@@ -53,6 +53,37 @@ NOREPLY = "__noreply_today__"  # 📱 «bugun Push olib javob bermaganlar» — 
 MARKS = (COLD, NOREPLY)        # ro'yxat emas — belgilar (CRM statusi emas)
 REPEAT_MAX = 7 * 24 * 60       # 🔁 Takror — 0 (cheklovsiz) dan bir haftagacha; 180 endi qat'iy emas (egasi, 2026-12-21)
 MISSING = (400, 403, 404)      # CRM bu papkani bermadi (masalan FD yo'q) — bo'sh deb olinadi
+PAR = 6                        # CRM'ga bir vaqtda nechta ro'yxat so'rovi (ketma-ket — sekin edi; egasi 2026-12-21)
+
+
+async def _status_lists(sess, values, soft: bool) -> list:
+    """Har status ro'yxati — bir vaqtda (PAR tadan). soft — CRM bermagan status (MISSING) None bo'ladi."""
+    sem = asyncio.Semaphore(PAR)
+
+    async def one(st):
+        async with sem:
+            try:
+                return await sess.chats("all", st)
+            except CrmError as exc:
+                if soft and exc.status in MISSING:
+                    return None
+                raise
+
+    got = await asyncio.gather(*(one(st) for st in values), return_exceptions=True)
+    for g in got:
+        if isinstance(g, BaseException):
+            raise g
+    return got
+
+
+def _union(base: list[dict], parts) -> list[dict]:
+    rows, seen = list(base), {r["chat"] for r in base}
+    for part in parts:
+        for r in part or ():
+            if r["chat"] not in seen:
+                seen.add(r["chat"])
+                rows.append(r)
+    return rows
 MOVED_N, MOVED_GAP = 8, 90     # shuncha chatning oxirgi vaqti shuncha soniya ichida — ommaviy ko'chirish (chatlar
                                # boshqa operatorga o'tdi/qaytdi, o'rin bosish), suhbat emas (egasi, 2026-12-21)
 DEAD = (403, 404, 410)         # CRM shu bitta chatga yubormadi (o'chirgan/bloklagan, boshqa operatorda) — boshqalariga
@@ -367,43 +398,21 @@ class CrmPusher:
         return self.statuses()
 
     async def lists(self, sess, ovr: dict | None = None) -> tuple[list[dict], bool, list[dict]]:
-        """CRM ro'yxati: 🏷 statuslar belgilangan bo'lsa — har status alohida (birlashtiriladi), aks holda «Все».
-        -> (chatlar, chegaraga yetdimi — CRM bir ro'yxatda 300 tagacha beradi, «Все» ro'yxati — yangi lidlar uchun)."""
-        every = await sess.chats("all")
+        """CRM ro'yxati: 🏷 statuslar belgilangan bo'lsa — har status alohida (birlashtiriladi), aks holda «Все» VA
+        har status ro'yxati birga. CRM'ning «Все» ro'yxati hamma lidni bermaydi (egasi, 2026-12-21: 🔄 Lidlar 159 ta
+        ko'rsatdi, Push esa «Все»dan 119 tasini oldi) — shuning uchun doim birlashtiriladi; so'rovlar bir vaqtda.
+        -> (chatlar, chegaraga yetdimi — CRM bir ro'yxatda 300 tagacha beradi, hamma ko'ringan lidlar — yangi lid va
+        ommaviy ko'chirish uchun)."""
         sts = [st for st in self._sts(ovr) if st not in MARKS]
-        if not sts:
-            if len(every) < LIST_MAX:
-                return every, False, every
-            # «Все» 300 tagacha beradi — qolganlari har status ro'yxatidan (har biri yana 300 tagacha) yig'iladi
-            # (egasi, 2026-12-21: «papkada nechta lid bor bilmayapman, hammasiga Push qila olmayapman»)
-            rows, seen, capped = list(every), {r["chat"] for r in every}, False
-            try:
-                opts = [v for v, _n in await sess.statuses() if v]
-            except CrmError as exc:
-                log.warning("CRM statuslari: %s", exc)
-                return every, True, every
-            for st in opts:
-                try:
-                    part = await sess.chats("all", st)
-                except CrmError as exc:
-                    if exc.status not in MISSING:
-                        raise
-                    continue
-                capped = capped or len(part) >= LIST_MAX
-                for r in part:
-                    if r["chat"] not in seen:
-                        seen.add(r["chat"])
-                        rows.append(r)
-            return rows, capped or len(rows) == len(every), rows
-        rows, seen, capped = [], set(), False
-        for st in sts:
-            part = await sess.chats("all", st)
-            capped = capped or len(part) >= LIST_MAX
-            for r in part:
-                if r["chat"] not in seen:
-                    seen.add(r["chat"])
-                    rows.append(r)
-        return rows, capped, every
+        if sts:
+            every, parts = await asyncio.gather(sess.chats("all"), _status_lists(sess, sts, soft=False))
+            return _union([], parts), any(len(p) >= LIST_MAX for p in parts), every
+        opts = [v for v, _n in await sess.statuses() if v]
+        every, parts = await asyncio.gather(sess.chats("all"), _status_lists(sess, opts, soft=True))
+        rows = _union(every, parts)
+        capped = any(p is not None and len(p) >= LIST_MAX for p in parts) or \
+            (len(every) >= LIST_MAX and len(rows) == len(every))   # «Все» to'lgan, statuslar ham yangisini bermadi
+        return rows, capped, rows
 
     async def fetch(self, sess) -> tuple[list[dict], bool]:
         rows, capped, _every = await self.lists(sess)
@@ -468,28 +477,14 @@ class CrmPusher:
         now = int(self.clock() if now is None else now)
         today = day_start(now, self.tz)
         sess = self.hub.session(acc_id)
-        every = await sess.chats("all")
-        rows, seen, by_status, capped = list(every), {r["chat"] for r in every}, [], len(every) >= LIST_MAX
-        try:
-            opts = [(v, n) for v, n in await sess.statuses() if v]
-        except CrmError as exc:
-            log.warning("CRM statuslari: %s", exc)
-            opts = []
-        for v, name in opts:
-            try:
-                part = await sess.chats("all", v)
-            except CrmError as exc:
-                if exc.status not in MISSING:
-                    raise
-                continue
-            by_status.append((name, len(part)))
-            capped = capped or len(part) >= LIST_MAX
-            for r in part:
-                if r["chat"] not in seen:
-                    seen.add(r["chat"])
-                    rows.append(r)
-        fd = await self.fd_chats(sess)
-        waiting = {r["chat"] for r in await sess.chats("waiting")}
+        opts = [(v, n) for v, n in await sess.statuses() if v]
+        every, parts, fd, wait_rows = await asyncio.gather(
+            sess.chats("all"), _status_lists(sess, [v for v, _n in opts], soft=True), self.fd_chats(sess),
+            sess.chats("waiting"))
+        by_status = [(name, len(part)) for (_v, name), part in zip(opts, parts) if part is not None]
+        rows = _union(every, parts)
+        capped = len(every) >= LIST_MAX or any(p is not None and len(p) >= LIST_MAX for p in parts)
+        waiting = {r["chat"] for r in wait_rows}
         self.note_seen(acc_id, rows, fd, now)
         fixed = self.db.run("UPDATE crm_seen SET first_ts=0 WHERE acc_id=? AND first_ts>=? AND fd_ts<? AND talk_at<?",
                             (acc_id, today, today, today))
@@ -652,9 +647,9 @@ class CrmPusher:
                 "by_push": dict(sorted(by_push.items())), "chain": chain}
 
     async def _audience(self, sess, acc: int, slot: str, push_id: int, ovr: dict | None = None) -> dict:
-        rows, capped, every = await self.lists(sess, ovr)
-        waiting = {r["chat"] for r in await sess.chats("waiting")}
-        fd = await self.fd_chats(sess)
+        (rows, capped, every), wait_rows, fd = await asyncio.gather(
+            self.lists(sess, ovr), sess.chats("waiting"), self.fd_chats(sess))     # bir vaqtda — tezroq
+        waiting = {r["chat"] for r in wait_rows}
         self.note_seen(acc, every, fd)
         moved = self.moved(every, self._last_push(acc))
         aud = self.audience(acc, rows, waiting, slot, push_id, fd=fd, moved=moved, ovr=ovr)
@@ -757,7 +752,7 @@ class CrmPusher:
                     if me["stop"]:
                         break
                 if soft and idle and self.clock() - checked >= RECHECK:   # orada gaplashib qolganlar — o'tkaziladi
-                    fresh = {r["chat"]: r for r in await sess.chats("all")}
+                    fresh = {r["chat"]: r for r in (await self.lists(sess, ovr))[0]}   # «Все»da yo'qlari ham
                     checked = self.clock()
                 now_row = fresh.get(chat)
                 if now_row is not None and now_row.get("gone"):

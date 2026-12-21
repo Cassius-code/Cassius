@@ -577,7 +577,7 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
      buzilmaydi. Bot matnni o'zi o'ylab topmaydi — faqat egasi yozgan bo'laklardan yig'adi.
 4. **🌅 / ☀️ / 🌙** — tasdiqlab, yuborish (soatga qaramaydi). Tasdiqlashda: oxirgi yozishmasi bugun · kecha · shu hafta ·
    eskiroq — nechtadan, jami va taxminiy vaqt, nechtasi mos kelgani va kimlar nima uchun o'tkazilgani. Kimga:
-   - CRM «Все» ro'yxati, 🏷 statuslar bo'yicha;
+   - CRM «Все» ro'yxati VA har status ro'yxati birga (🏷 statuslar belgilangan bo'lsa — faqat ular);
    - «Ждут ответа» va o'qilmagan xabarli chatlarga — yo'q (ularga javob kerak);
    - hozir gaplashayotganlarga (⏳ jim turgan daqiqasi ichida lid yoki xodim yozgan) — yo'q; yuborish paytida ham har
      daqiqada qayta tekshiriladi (natijada «⏭ Gaplashib qolgani uchun o'tkazildi: N»);
@@ -625,9 +625,16 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
   Oxirgi xabar bizning Push bo'lsa — Push'dan oldingi vaqt olinadi.
 - **«RD boshi» yozuvi** (lid bizga o'tganda chat tepasida turadigan) o'qilmaydi — chat ochilmaydi. O'rniga yuqoridagi
   «bugun FD'da bo'lgan / bugun kelgan» qoidasi ishlaydi.
-- **300 nima:** CRM chatlar ro'yxatini bitta so'rovda eng ko'pi 300 ta (eng yangilari) qilib beradi. «Все» 300 ga
-  yetsa, bot qolganlarini har status ro'yxatidan (har biri yana 300 tagacha) yig'adi (egasi, 2026-12-21: «papkada nechta
-  lid borligini bilmayapman, hammasiga Push qila olmayapman»). Tasdiqlashda — «📋 CRM'dan olindi: N ta lid». Status
+- **300 nima:** CRM chatlar ro'yxatini bitta so'rovda eng ko'pi 300 ta (eng yangilari) qilib beradi. Bot har doim
+  «Все» bilan birga har status ro'yxatini ham oladi (har biri yana 300 tagacha) va birlashtiradi (egasi, 2026-12-21:
+  «papkada nechta lid borligini bilmayapman, hammasiga Push qila olmayapman»; keyin: «lid ko'p, lekin bot bazani to'liq
+  olmayapti» — CRM'ning «Все» ro'yxati 119 ta berdi, statuslar bilan 159 ta chiqdi). Yuborish paytidagi «gaplashib
+  qoldimi» tekshiruvi ham shu birlashgan ro'yxat bilan.
+- **Tezlik** (egasi, 2026-12-21: «bot knopkalari sekin javob beryapti»): ro'yxatlar CRM'dan bir vaqtda olinadi (6 tadan;
+  «Все», statuslar, FD va «Ждут ответа» birga). CRM 0,4 soniyada javob bermasa, panel darhol «⏳ CRM'dan lidlar
+  olinmoqda…» bo'ladi (tugmalar yashiriladi — ikki marta bosilmaydi). Seans tugasa, parallel so'rovlardan faqat bittasi
+  qayta kiradi; yangi seans to'liq tayyor bo'lgach almashtiriladi. 2 soniyadan uzoq CRM so'rovi logga yoziladi
+  («CRM sekin: GET /chats/list?folder=all — 3.1 s»; faqat yo'l, papka va status — lid ma'lumoti yo'q). Tasdiqlashda — «📋 CRM'dan olindi: N ta lid». Status
   ro'yxati ham 300 ga yetsa — ogohlantiradi (eng eskilari ko'rinmadi). 🔢 Soni chegarasi kesgan bo'lsa — «Mos keladi:
   N ta, bir martada — M ta».
 
