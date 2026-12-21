@@ -383,7 +383,7 @@ async def home(ctx, r: Req):
     n = cp.limit()
     rules = [f"🏷 {r.L('Statuslar', 'Статусы')} — <b>{_statuses_text(ctx, r)}</b>",
              f"🗓 {r.L('Davr', 'Период')} — {_period_text(ctx, r)} · "
-             + r.L("FD'dagi va bugun kelgan yangi lidlarga — yo'q", "лидам в FD и новым за сегодня — нет"),
+             + r.L("FD'dagi va bugun RD'ga o'tgan yangi lidlarga — yo'q", "лидам в FD и новым, переведённым в RD сегодня, — нет"),
              f"🔢 {r.L('Bir martada', 'За раз')} — <b>{n or r.L('hammasiga', 'всем')}</b> · ⚡ {_speed_text(ctx, r)}"
              + (f" · ⏱ {_drip_text(ctx, r)}" if ctx.crm_pusher.pb.drip()[0] else ""),
              f"📲 {_acc_line(ctx, r)}"]
@@ -542,7 +542,7 @@ async def start(ctx, r: Req):
     return ui.join(title("🚀", r.L("PUSHNI TASDIQLANG", "ПОДТВЕРДИТЕ ПУШ")), "", card(info)), kb(*rows)
 
 
-SKIP_KEYS = ("gone", "refused", "fd", "new", "fd_today", "waiting", "unpushed", "replied", "window", "got_before",
+SKIP_KEYS = ("gone", "refused", "fd", "new", "waiting", "unpushed", "replied", "window", "got_before",
              "done", "cold", "warm", "repeated", "busy", "today")   # audience() tartibida; har lid — bittasida
 
 
@@ -554,8 +554,7 @@ def _skipped_text(ctx, r: Req, s: dict) -> str:
     names = {"gone": ("chatni o'chirgan / bloklagan", "удалили чат / заблокировали"),
              "refused": ("CRM kecha-bugun yubormagan", "CRM не отправил за сутки"),
              "fd": ("hozir FD'da (stavka)", "сейчас в FD (ставка)"),
-             "new": ("bugun kelgan yangi lid", "новые лиды за сегодня"),
-             "fd_today": ("eski lid, bugun FD'da bo'lgan (stavka)", "старый лид, сегодня был в FD (ставка)"),
+             "new": ("bugun RD'ga o'tgan yangi lid", "новые лиды, сегодня переведены в RD"),
              "waiting": ("javob kutayotgan", "ждут ответа"),
              "unpushed": ("bugun Push olmagan", "сегодня Пуш не получали"),
              "replied": ("Push'dan keyin yozishgan", "писали после Пуша"),
@@ -588,7 +587,7 @@ def _taken_line(ctx, r: Req, total: int, archived: int) -> str:
 def _empty_hint(ctx, r: Req, s: dict, repeat: int) -> list[str]:
     """«Hozir yuboriladigan lid yo'q» bo'lganda — asosiy sabab va nima qilish kerak (bitta-ikki qator)."""
     cur = ctx.crm_pusher.current()
-    top = max(("got_before", "repeated", "window", "new", "fd_today", "waiting", "done", "cold", "warm", "today",
+    top = max(("got_before", "repeated", "window", "new", "waiting", "done", "cold", "warm", "today",
                "busy", "replied", "unpushed"),
               key=lambda k: s.get(k, 0))
     if not s.get(top):
@@ -605,11 +604,9 @@ def _empty_hint(ctx, r: Req, s: dict, repeat: int) -> list[str]:
                         "⚙️ Настройки Пуша → 🔁 Повтор (0 — без ограничения)."),
         "window": r.L("💡 Ko'pchiligi 🗓 davrdan tashqarida — ⚙️ Push sozlamalari → 🗓 Davr'ni kengaytiring.",
                       "💡 Большинство вне 🗓 периода — расширьте ⚙️ Настройки Пуша → 🗓 Период."),
-        "new": r.L("💡 Ko'pchiligi bugun kelgan yangi lid — ularga Push ertadan ketadi. Bot noto'g'ri sanagan "
-                   "bo'lsa — 📣 → «🔄 Lidlar».",
-                   "💡 Большинство — новые за сегодня, Пуш им уйдёт завтра. Если бот ошибся — 📣 → «🔄 Лиды»."),
-        "fd_today": r.L("💡 Ko'pchiligi bugun FD'da bo'lgan (stavka) — ularga Push ertadan ketadi.",
-                        "💡 Большинство сегодня были в FD (ставка) — Пуш им уйдёт завтра."),
+        "new": r.L("💡 Ko'pchiligi bugun RD'ga o'tgan yangi lid — ularga Push ertadan ketadi. Kodlari — 📣 → "
+                   "«🔄 Lidlar».",
+                   "💡 Большинство — новые, сегодня переведены в RD, Пуш им уйдёт завтра. Коды — 📣 → «🔄 Лиды»."),
         "done": r.L("💡 Hamma ⛓ zanjirni tugatgan — zanjirga «➕ Yangi Push» qo'shing.",
                     "💡 Все прошли ⛓ цепочку — добавьте «➕ Новый Пуш»."),
         "cold": r.L("💡 Ko'pchiligi 🧊 javob bermaganlar — ularga 🏷 Statuslar → «🧊 Javob bermaganlar» bilan yuboring.",
@@ -787,7 +784,7 @@ async def settings(ctx, r: Req):
                                                 r.L("o'chiq (hammaga 📚 hozirgi Push)", "выкл (всем 📚 текущий Пуш)")),
              f"🧊 {r.L('Javobsiz', 'Без ответа')} — {ctx.crm_pusher.cold_after()} "
              f"<i>({r.L('shuncha Push‘ga javob bermaganga oddiy Push ketmaydi', 'столько Пушей без ответа — обычный Пуш не шлём')})</i>",
-             r.L("<i>FD'dagi lidga va bugun kelgan yangi lidga Push ketmaydi (stavka paytida hech narsa ketmasin).</i>",
+             r.L("<i>FD'dagi lidga va bugun RD'ga o'tgan yangi lidga Push ketmaydi (stavka paytida hech narsa ketmasin).</i>",
                  "<i>Лиду в FD и новому за сегодня Пуш не уходит (во время ставки ничего не уйдёт).</i>")]
     btn = [(f"🔢 {r.L('Soni', 'Количество')}", "xo:push_limit"), (f"⚡ {r.L('Tezlik', 'Скорость')}", "xo:speed"),
            (f"⏱ {r.L('Bo‘lib', 'Частями')}", "xod"), (f"⏳ {r.L('Jim turgan', 'Молчит')}", "xo:push_idle_minutes"),
@@ -1649,12 +1646,8 @@ async def rescan(ctx, r: Req):
     def codes(cs: list[str]) -> str:
         cs = [h(c) for c in cs if c]
         return (" — " + ", ".join(cs[:12]) + (" …" if len(cs) > 12 else "")) if cs else ""
-    lines.append(r.L(f"🆕 Bugun kelgan yangi lid: <b>{len(v['new_codes'])}</b>",
-                     f"🆕 Новые лиды за сегодня: <b>{len(v['new_codes'])}</b>") + codes(v["new_codes"]))
-    if v["fd_codes"]:
-        lines.append(r.L(f"🟡 Eski lid, bugun FD'da bo'lgan (stavka): <b>{len(v['fd_codes'])}</b>",
-                         f"🟡 Старые лиды, сегодня были в FD (ставка): <b>{len(v['fd_codes'])}</b>")
-                     + codes(v["fd_codes"]))
+    lines.append(r.L(f"🆕 Bugun RD'ga o'tgan yangi lid: <b>{len(v['new_codes'])}</b>",
+                     f"🆕 Сегодня переведены в RD: <b>{len(v['new_codes'])}</b>") + codes(v["new_codes"]))
     sent = [f"№{p} — {n}" for p, n in v["by_push"]] + ([f"📱 APK — {v['apk_today']}"] if v["apk_today"] else [])
     lines.append(r.L(f"📣 Bugun Push olgan: <b>{v['pushed_today']}</b>", f"📣 Получили Пуш сегодня: <b>{v['pushed_today']}</b>")
                  + (f" ({' · '.join(sent)})" if sent else ""))
@@ -1669,16 +1662,13 @@ async def rescan(ctx, r: Req):
         lines.append(sk)
     if not v["ready"]:
         lines += _empty_hint(ctx, r, v["stat"], cp.repeat_minutes())
-    if v["fixed"]:
-        lines += ["", r.L(f"🧹 {v['fixed']} ta eski lid «bugungi yangi» deb sanalgan edi — tuzatildi.",
-                          f"🧹 {v['fixed']} старых лидов считались «новыми за сегодня» — исправлено.")]
     if v["capped"]:
         lines.append(r.L(f"⚠️ Ba'zi ro'yxatlar {LIST_MAX} taga yetdi — eng eski lidlar ko'rinmasligi mumkin.",
                          f"⚠️ Некоторые списки дошли до {LIST_MAX} — самые старые могут быть не видны."))
     lines += ["", r.L("<i>☀️ / 🌙 kartasi bilan bir xil hisob: faol = tayyor + o'tkazildi. Lidlarning ismi va "
-                      "yozishmalari o'qilmaydi — faqat bugungi yangi lidlarning kodi.</i>",
+                      "yozishmalari o'qilmaydi — faqat bugun RD'ga o'tgan lidlarning kodi.</i>",
                       "<i>Тот же счёт, что в карточке ☀️ / 🌙: активные = готовы + пропущены. Имена и переписка "
-                      "лидов не читаются — только коды новых за сегодня.</i>")]
+                      "лидов не читаются — только коды переведённых в RD сегодня.</i>")]
     return ui.join(head, "", card(lines)), kb([(r.L("🔄 Yana ko'rish", "🔄 Ещё раз"), "xv")], nav(r, "u"))
 
 

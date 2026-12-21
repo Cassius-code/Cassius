@@ -457,17 +457,20 @@ class CrmPusher:
 
     def note_seen(self, acc_id: int, rows: list[dict], fd: set, now: int | None = None) -> None:
         """Chat CRM'da birinchi ko'ringan va FD'da ko'ringan vaqti, oxirgi haqiqiy yozishmasi (ommaviy ko'chirish
-        vaqti emas). Yangi lid — bugun FD'da ko'ringan yoki bugun yakka o'zi paydo bo'lgan chat; boshqa operatordan
-        to'da bo'lib ko'chib kelganlar (o'rin bosish) — yangi lid emas (egasi, 2026-12-21). Bugun yozishmagan chat —
-        har doim eski (bot uni endi ko'rgani — yangi lid degani emas)."""
+        vaqti emas). Yangi lid — ro'yxatda bugun yakka o'zi paydo bo'lgan chat: lid bizga «Переведён в RD» paytida
+        birinchi marta ko'rinadi, uning oxirgi yozishmasi FD'dagi, eskiroq bo'lishi mumkin (egasi, 2026-12-21: «shu
+        yozuvni ko'rgan bo'lsang, bu RD'ga o'tdi degani; ungacha u lid menda umuman ko'rinmaydi»). Boshqa operatordan
+        to'da bo'lib ko'chib kelganlar (o'rin bosish) — yangi lid emas (egasi, 2026-12-21)."""
         now = int(self.clock() if now is None else now)
         known = {r["chat"] for r in self.db.all("SELECT chat FROM crm_seen WHERE acc_id=?", (acc_id,))}
         today = day_start(now, self.tz)
         moved = self.moved(rows, self._last_push(acc_id))
-        # Bugun yozishmagan chat bugun kelgan yangi lid bo'la olmaydi — u faqat bot uni endi ko'rgani (masalan, 300 dan
-        # keyingi eski lidlar statuslar bo'yicha birinchi marta olindi yoki sherik akkaunti bugun ulandi). Aks holda
-        # eski lidlar «bugungi yangi» bo'lib, o'sha kuni Push olmay qolardi (egasi, 2026-12-21: «sherigimda lidlar yo'qdek»).
-        new = [(acc_id, r["chat"], 0 if r["at"] < today or r["chat"] in moved else now,
+        # Bot akkauntni birinchi marta ko'rayotgan bo'lsa (sherik akkaunti bugun ulandi) yoki ro'yxat 300 ga yetgan
+        # (eskilari statuslar bo'yicha birinchi marta olindi) — bugun yozishmagan chat eski lid: bot uni endi ko'rdi
+        # xolos (egasi, 2026-12-21: «sherigimda lidlar yo'qdek»). Qolgan hollarda yangi paydo bo'lgan chat — bugun
+        # RD'ga o'tgan lid, oxirgi yozishmasi qachon bo'lishidan qat'i nazar (o'sha kuni Push yo'q).
+        strict = not known or len(rows) >= LIST_MAX
+        new = [(acc_id, r["chat"], 0 if r["chat"] in moved or (strict and r["at"] < today) else now,
                 now if r["chat"] in fd else 0, 0 if r["chat"] in moved else r["at"])
                for r in rows if r["chat"] not in known]
         new += [(acc_id, c, now, now, 0) for c in fd if c not in known and all(c != x[1] for x in new)]
@@ -484,10 +487,10 @@ class CrmPusher:
     async def rescan(self, acc_id: int, now: int | None = None) -> dict:
         """🔄 Lidlarni qayta ko'rish (egasi, 2026-12-21: «bot CRM'dagi aniq lidlar va nima bo'layotganini tushunib
         olsin»; keyin: «raqamlarni solishtirib chiq — hammasi aniq, tiniq hisoblansin»): hamma ro'yxat qaytadan olinadi,
-        bot bilgan narsalar yangilanadi (noto'g'ri «bugungi yangi» belgilari tozalanadi). «Tayyor» va «o'tkazildi» —
+        bot bilgan narsalar yangilanadi. «Tayyor» va «o'tkazildi» —
         ☀️ tasdiqlash kartasi bilan AYNAN bir xil hisob (bir xil ro'yxat, bir xil qoidalar), shuning uchun sonlar mos
-        keladi: faol = tayyor + o'tkazilganlar. Ism va yozishma yo'q; faqat bugungi yangi lidlarning kodi (tekshirish
-        uchun)."""
+        keladi: faol = tayyor + o'tkazilganlar. Ism va yozishma yo'q; faqat bugun RD'ga o'tgan lidlarning kodi
+        (tekshirish uchun)."""
         now = int(self.clock() if now is None else now)
         today = day_start(now, self.tz)
         sess = self.hub.session(acc_id)
@@ -501,9 +504,6 @@ class CrmPusher:
         by_status = [(name, len(parts[v])) for v, name in opts if parts.get(v) is not None]
         waiting = {r["chat"] for r in wait_rows}
         self.note_seen(acc_id, seen, fd, now)
-        fixed = self.db.run("UPDATE crm_seen SET first_ts=0 WHERE acc_id=? AND first_ts>=? AND fd_ts<? AND talk_at<?",
-                            (acc_id, today, today, today))
-        fixed = getattr(fixed, "rowcount", 0) or 0
         got_today = self.db.all("SELECT push_id, COUNT(DISTINCT chat) AS n FROM crm_push_got WHERE acc_id=? AND ts>=? "
                                 "GROUP BY push_id ORDER BY push_id", (acc_id, today))
         cur = self.current()
@@ -512,12 +512,12 @@ class CrmPusher:
         return {"total": len(seen) + len(arch), "active": len(seen), "rows": len(rows), "sts": bool(sts),
                 "archived": sum(1 for r in arch if r["chat"] not in fd),
                 "fd_out": sum(1 for r in arch if r["chat"] in fd), "by_status": by_status,
-                "new_codes": aud["new_today"], "fd_codes": aud["fd_today"], "pushed_today": self.db.scalar(
+                "new_codes": aud["new_today"], "pushed_today": self.db.scalar(
                     "SELECT COUNT(DISTINCT chat) FROM crm_push_got WHERE acc_id=? AND ts>=?", (acc_id, today)),
                 "by_push": [(g["push_id"], g["n"]) for g in got_today if g["push_id"] > 0],
                 "apk_today": sum(g["n"] for g in got_today if g["push_id"] <= 0),
                 "ready": aud["pool"], "push": cur["id"] if cur is not None else 0, "stat": aud["stat"],
-                "fixed": fixed, "capped": capped}
+                "capped": capped}
 
     def _seen(self, acc_id: int) -> dict:
         """chat -> (birinchi ko'ringan, FD'da ko'ringan, oxirgi haqiqiy yozishma, CRM yubormagan vaqti)."""
@@ -573,9 +573,8 @@ class CrmPusher:
         today = day_start(now, self.tz)
         stat = {"rows": len(rows), "waiting": 0, "fd": 0, "new": 0, "window": 0, "got_before": 0, "done": 0,
                 "cold": 0, "warm": 0, "repeated": 0, "busy": 0, "today": 0, "gone": 0, "refused": 0, "moved": 0,
-                "missing": 0, "replied": 0, "unpushed": 0, "fd_today": 0}
-        new_today: list[str] = []                            # bugun kelgan yangi lidlar (kodlari — 🔄 da tekshirish uchun)
-        fd_today: list[str] = []                             # eski lid, bugun FD'da bo'lgan (stavka)
+                "missing": 0, "replied": 0, "unpushed": 0}
+        new_today: list[str] = []                            # bugun RD'ga o'tgan yangi lidlar (kodlari — 🔄 da tekshirish uchun)
         codes = ovr.get("codes") if ovr is not None else None
         if codes is not None:                                # 📱 aniq lidlar — faqat shular
             rows = [r for r in rows if r.get("code") and r["code"] in codes]
@@ -593,20 +592,16 @@ class CrmPusher:
             if c in moved:                                   # ommaviy ko'chirish vaqti — suhbat emas
                 stat["moved"] += 1
                 r = dict(r, at=sn[2] if sn is not None else 0)
-            # Bugun kelgan yangi lid — bot uni bugun birinchi marta ko'rgan (FD'da yoki bugun yozishib). Eski lid bugun
-            # FD'da bo'lgan bo'lsa (stavka) — u yangi lid emas, alohida sanaladi (egasi, 2026-12-21: «bugun 4 ta yangi
-            # lid keldi, bot 5 ta deyapti»). Ikkalasiga ham o'sha kuni Push yo'q.
+            # Bugun RD'ga o'tgan yangi lid — bot uni ro'yxatda bugun birinchi marta ko'rgan (note_seen) yoki u bugun
+            # FD'da edi. Lid FD'da necha kun turganidan qat'i nazar — bizga bugun o'tdi (egasi, 2026-12-21: «lid FD'da
+            # eskiroq bo'lishi mumkin, ammo menga shu yozuvdan keyin o'tadi»). O'sha kuni Push yo'q.
             # Sanoq va ro'yxat bir joyda — 🔄 Lidlar'dagi kodlar va «o'tkazildi»dagi son doim teng.
             if c in fd:
                 stat["fd"] += 1                              # hozir FD'da (stavka) — hech narsa ketmaydi
                 continue
-            if sn is not None and sn[0] >= today and (sn[1] >= today or max(sn[2], r["at"]) >= today):
+            if sn is not None and (sn[0] >= today or sn[1] >= today):
                 stat["new"] += 1
                 new_today.append(r.get("code") or "")
-                continue
-            if sn is not None and sn[1] >= today:
-                stat["fd_today"] += 1
-                fd_today.append(r.get("code") or "")
                 continue
             if codes is None and (c in waiting or r["unread"] > 0):
                 stat["waiting"] += 1                         # javob kutyapti — Push emas, javob kerak
@@ -672,7 +667,7 @@ class CrmPusher:
                    "week" if t >= today - 6 * 86400 else "older"] += 1
             by_push[pid] = by_push.get(pid, 0) + 1
         return {"items": items, "pool": len(keep), "stat": stat, "groups": groups, "limit": n, "total": len(rows),
-                "new_today": new_today, "fd_today": fd_today,
+                "new_today": new_today,
                 "by_push": dict(sorted(by_push.items())), "chain": chain}
 
     async def _audience(self, sess, acc: int, slot: str, push_id: int, ovr: dict | None = None) -> dict:

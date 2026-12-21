@@ -12,7 +12,7 @@ bo'limida» (2026-12-09).
   ketayotgani (jonli son) yoki oxirgi natija va CRM akkaunti; alohida kartada ⏱ Avto-dojim: bot bugun matningizni
   necha marta ko'rdi, kutayotgan lidlar — lid kodi, shablon nomi va qachon ketishi (pastda, «⏱ Avto-dojim»).
 - **📣 Push** — faqat Push: 🌅/☀️/🌙, ➕ Yangi Push, 📚 Push'lar, 🏷 Statuslar (🧊 javob bermaganlar ham), 🧾 Natija,
-  ⚙️ Push sozlamalari (⛓ zanjir, 🧊). FD'dagi va bugun kelgan yangi lidga Push ketmaydi; baza sanasi yo'q.
+  ⚙️ Push sozlamalari (⛓ zanjir, 🧊). FD'dagi va bugun RD'ga o'tgan yangi lidga Push ketmaydi; baza sanasi yo'q.
 - **📎 Shablonlar** — CRM'dagi oddiy shablonlar: qo'shish, 👁 ko'rish, ✏️ nomini o'zgartirish, 🗑 o'chirish,
   📥 guruhdan ko'chirish (pastda, «📎 Shablonlar» va «📥 Guruhdan» bo'limlari).
 - **⏱ Avto-dojim** — CRM'da lidga o'z matningizni yozasiz → bot N daqiqadan keyin shablon yuboradi → javob bo'lmasa —
@@ -498,12 +498,11 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
   - **📎 🔁** — kim qo'shsa, ikkinchisiga ham (pastda, «🔁 Shablon — ikkala CRM'ga»).
 - **🔄 Lidlar** (📣 da; egasi, 2026-12-21: «CRM lidlarni yana bir ko'rib chiqadigan knopka — bot CRM'dagi aniq lidlar
   va nima bo'layotganini tushunib olsin») — bot hamma ro'yxatni qaytadan oladi (300 dan ortig'i — statuslar bo'yicha)
-  va faqat SONLARNI ko'rsatadi: 📲 qaysi akkaunt, 📋 jami = faol («Все») + 🗄 arxivda, 🏷 har status, 🆕 bugun kelgan
-  yangi lid (kodlari bilan), 🟡 eski lid, bugun FD'da bo'lgan (kodlari bilan), 📣 bugun Push olgan (№ bo'yicha va
-  📱 APK), ✅ hozir ☀️ / 🌙 Push'ga tayyor va «O'tkazildi (N): …». Hisob ☀️ / 🌙 kartasi bilan BIR XIL (bir funksiya,
+  va faqat SONLARNI ko'rsatadi: 📲 qaysi akkaunt, 📋 jami = faol («Все») + 🗄 arxivda, 🏷 har status, 🆕 bugun RD'ga
+  o'tgan yangi lid (kodlari bilan), 📣 bugun Push olgan (№ bo'yicha va 📱 APK), ✅ hozir ☀️ / 🌙 Push'ga tayyor va «O'tkazildi (N): …». Hisob ☀️ / 🌙 kartasi bilan BIR XIL (bir funksiya,
   faqat faol lidlar): faol = tayyor + o'tkazildi (egasi, 2026-12-21: «Push'ga 60 ta tayyor deyapti, kechki Push'ni bossam
-  21 ta; bugun 4 ta yangi lid keldi, bot 5 ta deyapti — raqamlarni solishtirib chiq»). Noto'g'ri «bugungi yangi»
-  belgilarini tozalaydi («🧹 N ta … tuzatildi»). Ism va yozishma ko'rsatilmaydi — faqat bugungi lidlarning kodi.
+  21 ta; bugun 4 ta yangi lid keldi, bot 5 ta deyapti — raqamlarni solishtirib chiq»). Ism va yozishma
+  ko'rsatilmaydi — faqat bugun RD'ga o'tgan lidlarning kodi.
 - **Bo'sh karta — sababi bilan.** «Hozir yuboriladigan lid yo'q» bo'lsa, eng katta sababga qarab 💡 maslahat:
   №N ni hamma olgan → «➕ Yangi Push»; yaqinda Push olgan → 🔁 Takror (0 — cheklovsiz); 🗓 davr; bugungi yangi → 🔄 Lidlar.
 - **🩺 CRM nazorati** (`crm_watch.py`; egasi, 2026-12-21: «CRM'da nimadir o'zgarsa, skeletni olib ko'rib menga xabar
@@ -592,16 +591,18 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
    - 🗓 davr — oxirgi yozishma vaqti bo'yicha;
    - **FD'dagi lidga — yo'q** (stavka ketayotgan payt; egasi: «stavka ketayotgan payti lidga nimadir ketib qolmasligi
      kerak»). CRM'ning FD papkasi har safar tekshiriladi;
-   - **bugun kelgan yangi lidga — o'sha kuni yo'q** (egasi: «bugun yangi lid kelsa u birinchi FD'da turadi va bizga
-     o'tgan payti FD tarixi menda ko'rinadi»): chat CRM ro'yxatida bugun yakka o'zi birinchi marta ko'ringan yoki bugun
-     FD'da bo'lgan bo'lsa — ertadan oddiy lid. Boshqa operatordan to'da bo'lib ko'chib kelgan chatlar (o'rin bosish) —
-     yangi lid emas (egasi, 2026-12-21: «boshqa operatorning lidlari menga o'tadi … bot ularni yangi lid deb Push
-     yubormayapti»). Eski lid bugun FD'da bo'lgan bo'lsa — u yangi lid emas, alohida sanaladi: «eski lid, bugun FD'da
-     bo'lgan (stavka)» (o'sha kuni unga ham Push yo'q). Tartib: FD → bugungi yangi → bugun FD'da bo'lgan → javob
-     kutyapti — har lid bitta sababda sanaladi. Bot buni o'zi kuzatadi (⏱ fon har 10 daqiqada ro'yxatni ko'radi; bazada faqat
-     chat ID va vaqt — `crm_seen`). Bugun yozishmagan chat hech qachon «bugungi yangi» emas — bot uni endi ko'rgan
-     bo'lsa ham (300 dan keyingi eski lidlar yoki sherik akkaunti bugun ulangani; egasi, 2026-12-21: «sherigimda lidlar
-     yo'qdek»). Bot endi ko'rgan va bugun yozishgan chat — faqat o'sha kuni o'tkaziladi;
+   - **bugun RD'ga o'tgan yangi lidga — o'sha kuni yo'q** (egasi: «bugun yangi lid kelsa u birinchi FD'da turadi va
+     bizga o'tgan payti FD tarixi menda ko'rinadi»). Lid bizga «Назначен оператор · … / Переведён в RD» paytida
+     birinchi marta ko'rinadi — ungacha u bizning ro'yxatda umuman yo'q; FD'da necha kun turgan bo'lsa ham, oxirgi
+     yozishmasi FD'dagi, eski bo'lsa ham (egasi, 2026-12-21: «lid FD'da eskiroq bo'lishi mumkin, ammo menga shu
+     yozuvdan keyin o'tadi; ungacha u men uchun yo'q»). Shuning uchun: chat ro'yxatda bugun yakka o'zi birinchi marta
+     paydo bo'lsa yoki bugun FD papkasida bo'lgan bo'lsa — «bugun RD'ga o'tgan yangi lid», ertadan oddiy lid. Eski lid
+     FD'ga qaytmaydi (egasi). Boshqa operatordan to'da bo'lib ko'chib kelgan chatlar (o'rin bosish, 90 soniyada 8+
+     chat) — yangi lid emas (egasi, 2026-12-21: «boshqa operatorning lidlari menga o'tadi … bot ularni yangi lid deb
+     Push yubormayapti»). Bot akkauntni birinchi marta ko'rayotgan bo'lsa (sherik akkaunti bugun ulandi) yoki ro'yxat
+     300 ga yetgan bo'lsa — bugun yozishmagan chat eski lid: bot uni endi ko'rdi xolos (egasi, 2026-12-21: «sherigimda
+     lidlar yo'qdek»). Tartib: FD → bugun RD'ga o'tgan → javob kutyapti — har lid bitta sababda sanaladi. Bot buni o'zi
+     kuzatadi (⏱ fon ro'yxatni muntazam ko'radi; bazada faqat chat ID va vaqt — `crm_seen`);
    - **⛓ zanjir** (yoqilgan; egasi: «doimiy zanjir — birinchisiga javob bergan lid jim bo'lib qolib ketishi mumkin»):
      har lid navbatdagi Push'ni oladi — №1 ni olgan keyingi safar №2 ni, keyin №3 ni. Javob yozgan lid ham zanjirda
      qoladi: yana jim bo'lsa — navbatdagisi ketadi. Zanjirni tugatganga — hech narsa (yangi Push qo'shsangiz — unga
@@ -631,8 +632,8 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
   (`/chats/<chat>/catalog/send`), har Push+chat o'z kaliti bilan (CRM bir xil kalitni ikki marta yubormaydi).
 - **«Oxirgi yozishma»** — CRM'dagi oxirgi xabar vaqti (lid yoki xodim yozgan; lid qachon kelgani CRM ro'yxatida yo'q).
   Oxirgi xabar bizning Push bo'lsa — Push'dan oldingi vaqt olinadi.
-- **«RD boshi» yozuvi** (lid bizga o'tganda chat tepasida turadigan) o'qilmaydi — chat ochilmaydi. O'rniga yuqoridagi
-  «bugun FD'da bo'lgan / bugun kelgan» qoidasi ishlaydi.
+- **«Переведён в RD» yozuvi** (lid bizga o'tganda chatda turadigan) o'qilmaydi — chat ochilmaydi. O'rniga yuqoridagi
+  qoida ishlaydi: lid ro'yxatimizda aynan shu paytda paydo bo'ladi.
 - **Faol va 🗄 arxiv; 300 nima.** Bot «Все» bilan birga har status ro'yxatini ham oladi. CRM'da status ro'yxatlari
   arxivdagi chatlarni ham beradi, «Все» esa — faqat faollarini (2026-12-21: «Все» 119, statuslar bilan 159 — farqi
   40 ta o'chirgan / bloklagan, arxivda). Shuning uchun «Все» 300 dan kam bo'lsa: Push faqat «Все»dagilarga, qolganlari
