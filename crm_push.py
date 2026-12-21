@@ -126,13 +126,44 @@ class CrmPusher:
         row = self.db.one("SELECT tid FROM crm_push_tpl WHERE push_id=? AND acc_id=?", (pid, acc_id))
         return row["tid"] if row is not None else None
 
+    # 🎲 variantlar (egasi, 2026-12-21): 0 — asosiy (crm_push_tpl), 1.. — qo'shimchalari; har lidga tasodifiy biri
+    def set_var(self, pid: int, acc_id: int, n: int, tid: str) -> None:
+        if n == 0:
+            self.set_tpl(pid, acc_id, tid)
+        else:
+            self.db.run("INSERT OR REPLACE INTO crm_push_var(push_id, acc_id, n, tid) VALUES(?,?,?,?)",
+                        (pid, acc_id, n, tid))
+
+    def var(self, pid: int, acc_id: int, n: int) -> str | None:
+        if n == 0:
+            return self.tpl(pid, acc_id)
+        row = self.db.one("SELECT tid FROM crm_push_var WHERE push_id=? AND acc_id=? AND n=?", (pid, acc_id, n))
+        return row["tid"] if row is not None else None
+
+    def set_vars(self, pid: int, n: int) -> None:
+        self.db.run("UPDATE crm_pushes SET vars=? WHERE id=?", (max(1, n), pid))
+
+    def variants(self, pid: int, acc_id: int) -> list[str]:
+        """Shu akkaunt CRM'idagi hamma variant shablonlari (birinchisi — asosiy)."""
+        first = self.tpl(pid, acc_id)
+        if not first:
+            return []
+        return [first] + [r["tid"] for r in self.db.all("SELECT tid FROM crm_push_var WHERE push_id=? AND acc_id=? "
+                                                         "ORDER BY n", (pid, acc_id))]
+
+    def nvars(self, p) -> int:
+        try:
+            return max(1, int(p["vars"]))
+        except (KeyError, IndexError, TypeError, ValueError):
+            return 1
+
     def got_count(self, pid: int, acc_id: int | None = None) -> int:
         acc_id = self.account() if acc_id is None else acc_id
         return self.db.scalar("SELECT COUNT(*) FROM crm_push_got WHERE push_id=? AND acc_id=?", (pid, acc_id))
 
     def missing(self, acc_id: int) -> list:
         """📚 Push'lar — shu akkaunt CRM'ida shabloni yo'qlari (boshqa sherik qo'shgan: ko'chirish kerak)."""
-        return [p for p in self.pushes() if not self.tpl(p["id"], acc_id)]
+        return [p for p in self.pushes() if len(self.variants(p["id"], acc_id)) < self.nvars(p)]
 
     # ------------------------------------------------------------ akkaunt (har sherikniki) va 🏷 statuslar
     def primary(self) -> int | None:
@@ -513,7 +544,7 @@ class CrmPusher:
 
         try:
             sess = self.hub.session(acc_id, pin_for(acc_id) if pin_for is not None else None)
-            tids = {p["id"]: self.tpl(p["id"], acc_id) for p in (chain or [push])}
+            tids = {p["id"]: self.variants(p["id"], acc_id) for p in (chain or [push])}
             if not tids[push["id"]]:
                 st["why"] = "bu akkauntda shu Push shabloni yo'q — «➕ Yangi Push»"
                 return self._finish(run_id, push, slot, stats, acc_id)
@@ -552,7 +583,8 @@ class CrmPusher:
                     continue
                 first = False
                 try:
-                    await sess.send_template(chat, tids[pid], send_key(acc_id, chat, pid), texts_of[pid])
+                    # 🎲 har lidga tasodifiy variant; kalit — Push+chat (bitta raqam bir chatga bir marta)
+                    await sess.send_template(chat, random.choice(tids[pid]), send_key(acc_id, chat, pid), texts_of[pid])
                 except CrmError as exc:
                     st["failed"] += 1
                     st["why"] = str(exc)[:160]

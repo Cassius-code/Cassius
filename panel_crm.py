@@ -15,6 +15,7 @@ import time
 from datetime import datetime
 
 from . import people as P
+from . import variants as V
 from . import ui
 from .crm import BIN_MAX, LIST_MAX, NO_PIN, PUSH_FOLDER, CrmError, NoChats, catalog_sections
 from .crm_push import COLD
@@ -173,8 +174,9 @@ async def push_names(ctx, force: bool = False) -> None:
 
 
 def _push_label(ctx, r: Req, p) -> str:
-    name = push_name(ctx, p)
-    return f"№{p['id']} · {_kind(r, p['kind'])}" + (f" · «{h(name)}»" if name else "")
+    name = re.sub(r" · \d+/\d+$", "", push_name(ctx, p) or "")
+    n = ctx.crm_pusher.nvars(p)
+    return f"№{p['id']} · {_kind(r, p['kind'])}" + (f" · 🎲{n}" if n > 1 else "") + (f" · «{h(name)}»" if name else "")
 
 
 def menu_lines(ctx, r: Req) -> list[str]:
@@ -1052,8 +1054,22 @@ async def new_ask(ctx, r: Req):
             "aralashmaydi. Matn tarjima qilinmaydi: qanday yozsangiz, lidga aynan shunday ketadi.",
             f"Бот добавит его шаблоном в отдельную папку «{PUSH_FOLDER}» в CRM — не смешивается с обычными "
             "шаблонами. Текст не переводится: как напишете, так лиду и уйдёт."),
-        r.L("Bu yangi raqamli Push bo'ladi" + (" — ⛓ zanjirning oxiriga qo'shiladi." if ctx.crm_pusher.chain_on() else "."),
-            "Это будет новый Пуш с номером" + (" — встанет в конец ⛓ цепочки." if ctx.crm_pusher.chain_on() else "."))])), \
+        r.L("🎲 <b>Har lidga boshqa matn</b> (Telegram qoidalari uchun) — ikki usul, ikkalasi birga ham bo'ladi:",
+            "🎲 <b>Каждому лиду другой текст</b> (для правил Telegram) — два способа, можно вместе:"),
+        r.L("• bo'laklar: <code>{Assalomu alaykum|Salom|Hayrli kun}! {Narxlar tushdi|Chegirma boshlandi}</code> — bot "
+            "ulardan turli matnlar yig'adi (3 × 2 = 6 xil);",
+            "• части: <code>{Здравствуйте|Добрый день}! {Цены снижены|Началась скидка}</code> — бот соберёт из них "
+            "разные тексты (2 × 2 = 4);"),
+        r.L("• tayyor matnlar: har birini alohida qatordagi <code>---</code> bilan ajrating.",
+            "• готовые тексты: разделите их строкой <code>---</code>."),
+        r.L(f"Har lidga variantlardan biri tasodifiy ketadi (eng ko'pi {V.MAX} xil). Bot matnni o'zi o'ylab topmaydi — "
+            "faqat siz yozgan bo'laklardan yig'adi va tartibga keltiradi. Media ostidagi yozuvda ham ishlaydi.",
+            f"Каждому лиду уходит случайный вариант (до {V.MAX}). Бот текст не сочиняет — только собирает из ваших "
+            "частей и приводит в порядок. Работает и в подписи к медиа."),
+        r.L("Nomni bot o'zi beradi. Bu yangi raqamli Push bo'ladi" + (" — ⛓ zanjirning oxiriga qo'shiladi."
+                                                                      if ctx.crm_pusher.chain_on() else "."),
+            "Название бот даст сам. Это будет новый Пуш с номером" + (" — встанет в конец ⛓ цепочки."
+                                                                       if ctx.crm_pusher.chain_on() else "."))])), \
         ui.cancel_kb(r, "u")
 
 
@@ -1154,42 +1170,13 @@ async def sync_pushes(ctx, acc: int, lang: str = "uz") -> dict:
     R2 = _LangR(lang)
     tok = NO_PIN.set(True)                             # fonda PIN so'ralmaydi — eslab qolingani bo'lsa o'zi
     try:
-        dst, dfold, src_of = ctx.crm.session(acc), None, {}
+        dst, src_of = ctx.crm.session(acc), {}
         for p in cp.missing(acc):
-            done = False
-            for row in ctx.db.all("SELECT acc_id, tid FROM crm_push_tpl WHERE push_id=? AND acc_id<>?", (p["id"], acc)):
-                sa = row["acc_id"]
-                if ctx.crm.client_of(sa) is None:
+            done = True
+            for n in range(cp.nvars(p)):                   # 🎲 har variant alohida shablon
+                if cp.var(p["id"], acc, n):
                     continue
-                try:
-                    if sa not in src_of:
-                        s = ctx.crm.session(sa)
-                        f = await asyncio.wait_for(s.ensure_folder(PUSH_FOLDER), PREVIEW_WAIT)
-                        items = remember(await asyncio.wait_for(s.templates(f), PREVIEW_WAIT))
-                        src_of[sa] = (s, {t["id"]: t for t in items})
-                    s, items = src_of[sa]
-                    t = items.get(row["tid"])
-                    if t is None:
-                        continue
-                    pay = await _payload(s, t)
-                    if isinstance(pay, str):
-                        st["why"] = st["why"] or {"chain": R2.L("zanjir yoki albom — CRM'da qo'lda qo'shing",
-                                                                "цепочка или альбом — добавьте в CRM вручную"),
-                                                  "big": R2.L("fayl 50 MB dan katta", "файл больше 50 МБ")}.get(
-                                                      pay, R2.L("shablon bo'sh", "шаблон пустой"))
-                        break
-                    if dfold is None:
-                        dfold = await asyncio.wait_for(dst.ensure_folder(PUSH_FOLDER), PREVIEW_WAIT)
-                    tid, _k = await asyncio.wait_for(_put(dst, dfold, t["title"], pay), 300)
-                    cp.set_tpl(p["id"], acc, tid)
-                    TNAME[tid] = t["title"]
-                    st["ok"] += 1
-                    done = True
-                    break
-                except Exception as exc:
-                    st["why"] = st["why"] or _crm_err(R2, exc)
-                    if not isinstance(exc, (CrmError, asyncio.TimeoutError)):
-                        log.exception("📚 Push'ni sherik CRM'iga ko'chirish")
+                done = await _sync_one(ctx, cp, R2, st, src_of, p["id"], acc, n, dst) and done
             if not done:
                 st["bad"] += 1
     finally:
@@ -1197,6 +1184,44 @@ async def sync_pushes(ctx, acc: int, lang: str = "uz") -> dict:
         st["busy"] = False
         st["ts"] = time.monotonic()
     return st
+
+
+async def _sync_one(ctx, cp, R2, st: dict, src_of: dict, pid: int, acc: int, n: int, dst) -> bool:
+    """Bitta Push (varianti n) shablonini boshqa sherikning CRM'idan shu akkauntga ko'chiradi."""
+    for sa in [a for a in cp.accounts() if a != acc] + [r["acc_id"] for r in ctx.db.all(
+            "SELECT DISTINCT acc_id FROM crm_push_tpl WHERE push_id=? AND acc_id<>?", (pid, acc))]:
+        stid = cp.var(pid, sa, n)
+        if not stid or ctx.crm.client_of(sa) is None:
+            continue
+        try:
+            if sa not in src_of:
+                s = ctx.crm.session(sa)
+                f = await asyncio.wait_for(s.ensure_folder(PUSH_FOLDER), PREVIEW_WAIT)
+                items = remember(await asyncio.wait_for(s.templates(f), PREVIEW_WAIT))
+                src_of[sa] = (s, {t["id"]: t for t in items})
+            s, items = src_of[sa]
+            t = items.get(stid)
+            if t is None:
+                continue
+            pay = await _payload(s, t)
+            if isinstance(pay, str):
+                st["why"] = st["why"] or {"chain": R2.L("zanjir yoki albom — CRM'da qo'lda qo'shing",
+                                                        "цепочка или альбом — добавьте в CRM вручную"),
+                                          "big": R2.L("fayl 50 MB dan katta", "файл больше 50 МБ")}.get(
+                                              pay, R2.L("shablon bo'sh", "шаблон пустой"))
+                return False
+            if "fold" not in src_of:
+                src_of["fold"] = await asyncio.wait_for(dst.ensure_folder(PUSH_FOLDER), PREVIEW_WAIT)
+            tid, _k = await asyncio.wait_for(_put(dst, src_of["fold"], t["title"], pay), 300)
+            cp.set_var(pid, acc, n, tid)
+            TNAME[tid] = t["title"]
+            st["ok"] += 1
+            return True
+        except Exception as exc:
+            st["why"] = st["why"] or _crm_err(R2, exc)
+            if not isinstance(exc, (CrmError, asyncio.TimeoutError)):
+                log.exception("📚 Push'ni sherik CRM'iga ko'chirish")
+    return False
 
 
 def sync_start(ctx, acc: int, lang: str = "uz") -> None:
@@ -1239,26 +1264,29 @@ async def new_got(ctx, r: Req):
     p = await _take(ctx, r)
     if isinstance(p, str):
         return p
-    PENDING[r.uid] = p
-    ui.ask(r, "xtitle", "u")
-    return ui.join(title("➕", r.L("YANGI PUSH", "НОВЫЙ ПУШ")), "", card([
-        r.L(f"Qabul qilindi: {_kind(r, p['kind'])}.", f"Принято: {_kind(r, p['kind'])}."),
-        r.L("CRM'dagi nomini yozing (80 belgigacha) yoki <code>-</code> — bot o'zi nom beradi.",
-            "Напишите название для CRM (до 80 символов) или <code>-</code> — бот назовёт сам.")])), ui.cancel_kb(r, "u")
+    return await _create(ctx, r, p, "")
 
 
 @on_input("xtitle", "full")
 async def new_title(ctx, r: Req):
+    """Eski: nom so'ralardi (oldingi xabardan kelgan javob) — endi nomni bot o'zi beradi."""
     p = PENDING.pop(r.uid, None)
     if p is None:
         ui.WAIT.pop(r.uid, None)
         return r.L("⚠️ Avval media yoki matn yuboring — «➕ Yangi Push»", "⚠️ Сначала пришлите медиа или текст — «➕ Новый Пуш»")
-    raw = (r.text or "").strip()
+    return await _create(ctx, r, p, (r.text or "").strip())
+
+
+async def _create(ctx, r: Req, p: dict, raw: str):
+    """➕ Push: nomni bot beradi (egasi, 2026-12-21: «har doim Push'ga bot o'zi nom bersin»); 🎲 matnda {a|b} yoki
+    «---» bo'lsa — har variant CRM'da alohida shablon, har lidga tasodifiy biri."""
     cp = ctx.crm_pusher
+    texts = V.build(p["text"]) if p["text"] else [""]
+    texts = texts or [""]
     nid = (ctx.db.scalar("SELECT COALESCE(MAX(id), 0) FROM crm_pushes") or 0) + 1
     auto = f"Push №{nid} · {datetime.fromtimestamp(time.time(), ctx.tz):%d.%m}"
     name = auto if raw in ("", "-", "—") else raw[:80]
-    pid = cp.create(name, p["kind"], bool(p["text"]))
+    pid = cp.create(name, p["kind"], bool(texts[0]))
     ui.WAIT.pop(r.uid, None)
     chat, lang, uid = r.chat_id, r.lang, r.uid
     L = (lambda uz, ru: ru if lang == "ru" else uz)
@@ -1269,7 +1297,8 @@ async def new_title(ctx, r: Req):
         try:
             s = ctx.crm.session(acc, pin_asker(ctx, chat, uid, lang, who))
             folder = await s.ensure_folder(PUSH_FOLDER)
-            tid, kind = await _put(s, folder, name, p)
+            many = len(texts) > 1
+            tid, kind = await _put(s, folder, f"{name} · 1/{len(texts)}" if many else name, dict(p, text=texts[0]))
         except CrmError as exc:
             await ctx.bot.send_message(chat, L(f"⚠️ №{pid} CRM'ga qo'shilmadi: {exc}", f"⚠️ №{pid} не добавлен в CRM: {exc}"))
             return
@@ -1282,7 +1311,27 @@ async def new_title(ctx, r: Req):
             ctx.db.run("UPDATE crm_pushes SET kind=? WHERE id=?", (kind, pid))
         cp.set_tpl(pid, acc, tid)
         TNAME[tid] = name
+        made, why = 1, ""
+        for i, txt in enumerate(texts[1:], 1):              # 🎲 qolgan variantlar — o'sha papka, o'sha fayl
+            try:
+                vt, _k = await _put(s, folder, f"{name} · {i + 1}/{len(texts)}", dict(p, kind=kind, text=txt))
+            except Exception as exc:
+                why = why or _crm_err(_LangR(lang), exc)
+                if not isinstance(exc, (CrmError, asyncio.TimeoutError)):
+                    log.exception("🎲 Push varianti")
+                continue
+            cp.set_var(pid, acc, made, vt)
+            made += 1
+        cp.set_vars(pid, made)
         cp.set_current(pid)
+        if many:
+            ex = "\n".join(f"{k}) <i>{h(t[:140])}{'…' if len(t) > 140 else ''}</i>" for k, t in enumerate(texts[:3], 1))
+            await ctx.bot.send_message(chat, L(f"🎲 <b>{made}</b> xil matn — har lidga tasodifiy biri ketadi. Masalan:",
+                                               f"🎲 <b>{made}</b> вариантов — каждому лиду случайный. Например:")
+                                       + "\n" + ex + (("\n⚠️ " + L(f"{len(texts) - made} tasi qo'shilmadi: ",
+                                                                     f"{len(texts) - made} не добавлены: ")
+                                                        + why.removeprefix("⚠️ ")) if made < len(texts) else ""),
+                                       parse_mode="HTML")
         if cp.chain_on():
             await ctx.bot.send_message(chat, L(f"✅ №{pid} «{name}» CRM'ga qo'shildi («{PUSH_FOLDER}» papkasi) — ⛓ "
                                                "zanjirning oxiriga.", f"✅ №{pid} «{name}» добавлен в CRM (папка "
@@ -1295,7 +1344,7 @@ async def new_title(ctx, r: Req):
         bad = []
         for other in others:                               # 📚 umumiy ro'yxat — sheriklarning CRM'iga ham
             st = await sync_pushes(ctx, other, lang)
-            if not cp.tpl(pid, other):
+            if len(cp.variants(pid, other)) < made:
                 bad.append(st["why"] or L("hali ko'chirilmoqda", "ещё копируется"))
         if others:
             await ctx.bot.send_message(chat, L("🔁 Ikkinchi CRM'ga ham ✅", "🔁 Во вторую CRM тоже ✅") if not bad else
@@ -1332,6 +1381,8 @@ async def library(ctx, r: Req):
                  r.L(f"Qo'shilgan: {datetime.fromtimestamp(p['created_ts'], ctx.tz):%d.%m.%Y %H:%M}",
                      f"Добавлен: {datetime.fromtimestamp(p['created_ts'], ctx.tz):%d.%m.%Y %H:%M}"),
                  r.L(f"Olgan: <b>{cp.got_count(p['id'])}</b> ta lid", f"Получили: <b>{cp.got_count(p['id'])}</b>"),
+                 *([r.L(f"🎲 {cp.nvars(p)} xil matn — har lidga tasodifiy biri",
+                        f"🎲 {cp.nvars(p)} вариантов — каждому лиду случайный")] if cp.nvars(p) > 1 else []),
                  r.L("✅ CRM'da bor («PUSH» papkasi)", "✅ Есть в CRM (папка «PUSH»)") if has else
                  r.L("⚠️ Bu akkauntda shablon yo'q — yuborib bo'lmaydi", "⚠️ В этом аккаунте нет шаблона — не отправить")]
         rows = []

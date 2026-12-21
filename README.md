@@ -525,10 +525,20 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
    qilinadi»): oxirgi 3 ta (⚙️ da o'zgartiriladi) Push'ga javob yozmagan lidlar. Belgilanmasa — ularga Push ketmaydi
    (akkaunt spamdek ko'rinmasin); belgilansa — Push faqat ularga ketadi (boshqa video/matn bilan alohida Push).
 3. **➕ Yangi Push** — botga 🎤 ovozli, ⭕ кружок, 🎬 video, 🖼 rasm, fayl (20 MB gacha — Telegram bot shundan kattasini
-   yuklab bermaydi) yoki matn yuboriladi yoki pereslat qilinadi, keyin nomi (yoki `-`). Bot uni CRM'dagi **alohida
-   «PUSH» papkasiga** shablon qilib qo'shadi (oddiy shablonlarga aralashmaydi; papka yo'q bo'lsa — yaratadi). CRM
-   кружок'ni qabul qilmasa — video bo'lib qo'shiladi. Har Push — raqam (№); oxirgi qo'shilgani hozirgi Push bo'ladi
-   (📚 Push'lar — tanlash, ro'yxatdan olib tashlash; CRM'dagi shablon o'chmaydi).
+   yuklab bermaydi) yoki matn yuboriladi yoki pereslat qilinadi. **Nomni bot o'zi beradi** — «Push №N · kun.oy»
+   (egasi: «har doim pushga bot o'zi nom bersin»). Bot uni CRM'dagi **alohida «PUSH» papkasiga** shablon qilib qo'shadi
+   (oddiy shablonlarga aralashmaydi; papka yo'q bo'lsa — yaratadi). CRM кружок'ni qabul qilmasa — video bo'lib qo'shiladi.
+   Har Push — raqam (№); oxirgi qo'shilgani hozirgi Push bo'ladi (📚 Push'lar — tanlash, ro'yxatdan olib tashlash;
+   CRM'dagi shablon o'chmaydi).
+   - **🎲 Variantlar** (egasi: «10–15 lidga bitta matn, keyingisiga boshqa — Telegram qoidalari»; «har biriga tasodifiy
+     ketsin»). Matnda ikki usul (ikkalasi birga ham bo'ladi):
+     - `{Assalomu alaykum|Salom|Hayrli kun}! {Narxlar tushdi|Chegirma boshlandi}` — bot bo'laklardan turli matnlar yig'adi
+       (3×2 = 6 xil); ichma-ich `{…{a|b}…}` ham bo'ladi; `|` siz `{…}` — oddiy matn;
+     - tayyor matnlar alohida qatordagi `---` bilan ajratiladi.
+     Bot ortiqcha bo'shliqlarni, tinish belgisi oldidagi bo'shliqni, gap boshidagi kichik harfni tuzatadi; bir xillarini
+     tashlaydi; ko'pi bilan 20 xil. Hammasi o'sha bitta Push № ichida variant bo'lib CRM'ga qo'shiladi («Push №N · kun.oy ·
+     1/5» …) — **har lidga tasodifiy biri** ketadi. Bitta lid bitta Push № dan faqat bitta variant oladi, ⛓ zanjir
+     buzilmaydi. Bot matnni o'zi o'ylab topmaydi — faqat egasi yozgan bo'laklardan yig'adi.
 4. **🌅 / ☀️ / 🌙** — tasdiqlab, yuborish (soatga qaramaydi). Tasdiqlashda: oxirgi yozishmasi bugun · kecha · shu hafta ·
    eskiroq — nechtadan, jami va taxminiy vaqt, nechtasi mos kelgani va kimlar nima uchun o'tkazilgani. Kimga:
    - CRM «Все» ro'yxati, 🏷 statuslar bo'yicha;

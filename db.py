@@ -420,10 +420,16 @@ CREATE INDEX IF NOT EXISTS idx_wchecks_msg ON wchecks(chat_id, msg_id);
 -- 🌐 CRM Push (egasi, 2026-12-08): har Push — raqam; uning CRM shabloni har akkauntda alohida («PUSH» papkasida)
 CREATE TABLE IF NOT EXISTS crm_pushes (
     id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT '',
-    has_text INTEGER NOT NULL DEFAULT 0, created_ts INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0
+    has_text INTEGER NOT NULL DEFAULT 0, created_ts INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0,
+    vars INTEGER NOT NULL DEFAULT 1                 -- 🎲 nechta matn varianti (har lidga tasodifiy biri)
 );
 CREATE TABLE IF NOT EXISTS crm_push_tpl (
     push_id INTEGER NOT NULL, acc_id INTEGER NOT NULL, tid TEXT NOT NULL, PRIMARY KEY (push_id, acc_id)
+);
+-- 🎲 Push'ning qo'shimcha variantlari (1-variant — crm_push_tpl): faqat CRM shablon ID'si
+CREATE TABLE IF NOT EXISTS crm_push_var (
+    push_id INTEGER NOT NULL, acc_id INTEGER NOT NULL, n INTEGER NOT NULL, tid TEXT NOT NULL,
+    PRIMARY KEY (push_id, acc_id, n)
 );
 -- kimga ketdi: bitta raqam bitta chatga bir marta; at_before — Push'dan oldingi oxirgi xabar vaqti (CRM'dagi)
 CREATE TABLE IF NOT EXISTS crm_push_got (
