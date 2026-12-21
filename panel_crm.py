@@ -18,8 +18,7 @@ from . import people as P
 from . import variants as V
 from . import ui
 from .crm import BIN_MAX, LIST_MAX, NO_PIN, PUSH_FOLDER, CrmError, NoChats, catalog_sections
-from .crm_push import COLD
-from .push import MIN_REPEAT
+from .crm_push import COLD, REPEAT_MAX
 from .timeutil import parse_date, parse_minutes, parse_number
 from .ui import Req, card, h, kb, nav, on_input, screen, title
 
@@ -325,6 +324,16 @@ async def pin_in(ctx, r: Req):
 
 
 # ───────────────────────── 📣 bosh sahifa (jonli yangilanadi — faqat bazadan, CRM'ga so'rov yo'q)
+def _repeat_text(r: Req, m: int) -> str:
+    """🔁 Takror: 0 — cheklovsiz; 45 daq; 3 soat; 1 soat 30 daq."""
+    if m <= 0:
+        return r.L("cheklovsiz", "без ограничения")
+    hh, mm = divmod(m, 60)
+    if not hh:
+        return r.L(f"{mm} daq", f"{mm} мин")
+    return r.L(f"{hh} soat" + (f" {mm} daq" if mm else ""), f"{hh} ч" + (f" {mm} мин" if mm else ""))
+
+
 @screen("u", "full")
 async def home(ctx, r: Req):
     cp, db = ctx.crm_pusher, ctx.db
@@ -380,7 +389,7 @@ async def home(ctx, r: Req):
                      (r.L("🌙 Kechki", "🌙 Вечерний"), "xs:evening")])
     rows += ui.grid([(r.L("➕ Yangi Push", "➕ Новый Пуш"), "xn"), (r.L("📚 Push'lar", "📚 Пуши"), "xl"),
                      (r.L("🏷 Statuslar", "🏷 Статусы"), "xst"), (r.L("🧾 Natija", "🧾 Результат"), "xh"),
-                     (r.L("⚙️ Push sozlamalari", "⚙️ Настройки Пуша"), "xo")])
+                     (r.L("🔄 Lidlar", "🔄 Лиды"), "xv"), (r.L("⚙️ Push sozlamalari", "⚙️ Настройки Пуша"), "xo")])
     if need:
         rows.append([(r.L("🔗 CRM ulash", "🔗 Подключить CRM"), "xk")])
     pend = ctx.door.pending(r.uid) if getattr(ctx, "door", None) is not None else 0
@@ -467,7 +476,7 @@ async def start(ctx, r: Req):
     steps = [f"{i + 1}) {a} — <b>{b}</b>" for i, (a, b) in enumerate(
         [(r.L("bugun", "сегодня"), g["today"]), (r.L("kecha", "вчера"), g["yesterday"]),
          (r.L("shu hafta", "на этой неделе"), g["week"]), (r.L("eskiroq", "раньше"), g["older"])]) if b]
-    repeat = max(MIN_REPEAT, ctx.crm_pusher.prefs.get_int("push_repeat_minutes"))
+    repeat = cp.repeat_minutes()
     cold_n = cp.cold_after()
     skipped = [(r.L("chatni o'chirgan / bloklagan", "удалили чат / заблокировали"), s.get("gone", 0)),
                (r.L("CRM kecha-bugun yubormagan", "CRM не отправил за сутки"), s.get("refused", 0)),
@@ -479,7 +488,8 @@ async def start(ctx, r: Req):
                (r.L("⛓ zanjirni tugatgan", "⛓ прошли всю цепочку"), s["done"]),
                (r.L(f"🧊 {cold_n} ta Push'ga javob bermagan", f"🧊 не ответили на {cold_n} Пуша"), s["cold"]),
                (r.L("javob berib turgan (🧊 emas)", "отвечают (не 🧊)"), s["warm"]),
-               (r.L(f"{repeat // 60} soat ichida Push olgan", f"получали Пуш за {repeat // 60} ч"), s["repeated"]),
+               (r.L(f"{_repeat_text(r, repeat)} ichida Push olgan", f"получали Пуш за {_repeat_text(r, repeat)}"),
+                s["repeated"]),
                (r.L("hozir gaplashayotgan", "сейчас в переписке"), s["busy"]),
                (r.L("bugun gaplashgan", "сегодня общались"), s["today"])]
     sk = ", ".join(f"{a} — {b}" for a, b in skipped if b)
@@ -509,6 +519,8 @@ async def start(ctx, r: Req):
         info.append(r.L(f"⏱ Bo'lib: {dm} daqiqada {dn} tadan", f"⏱ Частями: по {dn} каждые {dm} мин"))
     if sk:
         info.append(r.L("O'tkazildi: ", "Пропущено: ") + sk)
+    if not n:                                              # nega hech kim yo'q — tushunarli qilib (egasi, 2026-12-21)
+        info += _empty_hint(ctx, r, s, repeat)
     if aud.get("capped"):
         info.append(r.L(f"⚠️ CRM bitta ro'yxatda {LIST_MAX} tagacha beradi — statuslar bo'yicha yig'ildi, lekin "
                         "eng eskilari baribir ko'rinmadi.",
@@ -518,6 +530,37 @@ async def start(ctx, r: Req):
     rows += ui.grid([(r.L(*SLOT_GO[k]), f"xs:{k}") for k in SLOT_ICON if k != slot], 2)
     rows.append(nav(r, "u"))
     return ui.join(title("🚀", r.L("PUSHNI TASDIQLANG", "ПОДТВЕРДИТЕ ПУШ")), "", card(info)), kb(*rows)
+
+
+def _empty_hint(ctx, r: Req, s: dict, repeat: int) -> list[str]:
+    """«Hozir yuboriladigan lid yo'q» bo'lganda — asosiy sabab va nima qilish kerak (bitta-ikki qator)."""
+    cur = ctx.crm_pusher.current()
+    top = max(("got_before", "repeated", "window", "new", "waiting", "done", "cold", "warm", "today", "busy"),
+              key=lambda k: s.get(k, 0))
+    if not s.get(top):
+        return []
+    no = f"№{cur['id']}" if cur is not None else ""
+    tips = {
+        "got_before": r.L(f"💡 Bu ro'yxatdagi lidlarning ko'pi {no} ni allaqachon olgan — bitta Push bir lidga bir "
+                          "marta ketadi. Yana yuborish uchun «➕ Yangi Push» qo'shing (yangi raqam).",
+                          f"💡 Большинство лидов уже получили {no} — один Пуш уходит лиду один раз. Чтобы отправить "
+                          "ещё, добавьте «➕ Новый Пуш» (новый номер)."),
+        "repeated": r.L(f"💡 Ko'pchiligi oxirgi {_repeat_text(r, repeat)} ichida Push olgan. Bu vaqtni ⚙️ Push "
+                        "sozlamalari → 🔁 Takror'da o'zgartirasiz (0 — cheklovsiz).",
+                        f"💡 Большинство получили Пуш за последние {_repeat_text(r, repeat)}. Время меняется в "
+                        "⚙️ Настройки Пуша → 🔁 Повтор (0 — без ограничения)."),
+        "window": r.L("💡 Ko'pchiligi 🗓 davrdan tashqarida — ⚙️ Push sozlamalari → 🗓 Davr'ni kengaytiring.",
+                      "💡 Большинство вне 🗓 периода — расширьте ⚙️ Настройки Пуша → 🗓 Период."),
+        "new": r.L("💡 Ko'pchiligi bugun kelgan yangi lid — ularga Push ertadan ketadi. Bot noto'g'ri sanagan "
+                   "bo'lsa — 📣 → «🔄 Lidlar».",
+                   "💡 Большинство — новые за сегодня, Пуш им уйдёт завтра. Если бот ошибся — 📣 → «🔄 Лиды»."),
+        "done": r.L("💡 Hamma ⛓ zanjirni tugatgan — zanjirga «➕ Yangi Push» qo'shing.",
+                    "💡 Все прошли ⛓ цепочку — добавьте «➕ Новый Пуш»."),
+        "cold": r.L("💡 Ko'pchiligi 🧊 javob bermaganlar — ularga 🏷 Statuslar → «🧊 Javob bermaganlar» bilan yuboring.",
+                    "💡 Большинство — 🧊 без ответа: им — 🏷 Статусы → «🧊 Без ответа»."),
+    }
+    tip = tips.get(top)
+    return ["", tip] if tip else []
 
 
 def _run_job(ctx, r: Req, slot: str) -> None:
@@ -629,8 +672,11 @@ SET_ASK = {
                           "<code>60</code> yoki <code>2 soat</code>.",
                           "Сколько минут после переписки (писал лид или сотрудник) не слать Пуш? Например "
                           "<code>60</code> или <code>2ч</code>."),
-    "push_repeat_minutes": (f"Bir lidga Push'lar orasida necha daqiqa? (kamida {MIN_REPEAT})",
-                            f"Сколько минут минимум между Пушами одному лиду? (не меньше {MIN_REPEAT})"),
+    "push_repeat_minutes": ("🔁 Bir lidga Push'lar orasida kamida qancha vaqt o'tsin? Masalan <code>60</code>, "
+                            "<code>2 soat</code> yoki <code>0</code> — cheklovsiz (bir kunda bir necha Push ham ketadi). "
+                            "Bitta Push raqami bir lidga baribir bir marta ketadi.",
+                            "🔁 Сколько минимум между Пушами одному лиду? Например <code>60</code>, <code>2ч</code> "
+                            "или <code>0</code> — без ограничения. Один и тот же Пуш лиду всё равно уходит один раз."),
     "crm_cold_after": ("🧊 Necha ta Push'ga javob bermasa, oddiy Push to'xtasin? Son yozing (1–20), masalan <code>3</code>.",
                        "🧊 После скольких Пушей без ответа больше не слать обычный Пуш? Число 1–20, например "
                        "<code>3</code>."),
@@ -662,7 +708,7 @@ async def settings(ctx, r: Req):
              f"⏱ {r.L('Bo‘lib yuborish', 'Частями')} — {_drip_text(ctx, r)}",
              f"⏳ {r.L('Jim turgan', 'Молчит')} — {db.get_int('push_idle_minutes')} {mins} "
              f"<i>({r.L('shu vaqt ichida gaplashganlarga yuborilmaydi', 'кто общался за это время — не шлём')})</i>",
-             f"🔁 {r.L('Takror', 'Повтор')} — {max(MIN_REPEAT, db.get_int('push_repeat_minutes'))} {mins} "
+             f"🔁 {r.L('Takror', 'Повтор')} — {_repeat_text(r, ctx.crm_pusher.repeat_minutes())} "
              f"<i>({r.L('bir lidga Push‘lar orasida', 'между Пушами одному лиду')})</i>",
              f"🗓 {r.L('Davr', 'Период')} — {_period_text(ctx, r)} "
              f"<i>({r.L('CRM‘dagi hamma lid, shu davrda yozishganlari', 'все лиды CRM, кто переписывался за период')})</i>",
@@ -694,7 +740,9 @@ async def setting_in(ctx, r: Req, key: str):
             v = parse_minutes(text)
         except ValueError:
             return r.L("⚠️ Masalan: 60 yoki 2 soat", "⚠️ Например: 60 или 2ч")
-        db.set(key, str(max(MIN_REPEAT, v) if key == "push_repeat_minutes" else v))
+        if key == "push_repeat_minutes" and v > REPEAT_MAX:
+            return r.L("⚠️ Ko'pi bilan 7 kun", "⚠️ Не больше 7 дней")
+        db.set(key, str(v))
     elif key == "crm_cold_after":
         v = parse_number(text)
         if v is None or not 1 <= v <= 20:
@@ -756,6 +804,22 @@ async def period(ctx, r: Req):
 
 # ───────────────────────── 🔗 CRM ulanishi — ⚙️ Sozlamalarda (egasi, 2026-12-09: «har bir bo'lim alohida»): 📣 Push ham,
 # 📎 Shablonlar ham CRM'ga shu bot va akkaunt orqali kiradi. 🔐 — CRM'ga kirib ko'rish (PIN so'ralsa — shu yerda).
+def watch_line(ctx, r: Req) -> str:
+    """🩺 CRM nazorati — oxirgi tekshiruv natijasi (bir-ikki qator)."""
+    v = ctx.crm_watch.last
+    if v is None:
+        return r.L("🩺 CRM nazorati — har 30 daqiqada o'zi tekshiradi (hali tekshirmadi)",
+                   "🩺 Контроль CRM — сам проверяет каждые 30 минут (ещё не проверял)")
+    at = datetime.fromtimestamp(v["ts"], ctx.tz).strftime("%H:%M")
+    if v["ok"] is None:
+        why = {"pin": r.L("PIN kerak — «🔐 Kirishni tekshirish»", "нужен PIN — «🔐 Проверить вход»"),
+               "no_acc": r.L("akkaunt ulanmagan", "аккаунт не подключён")}.get(v["note"], r.L("CRM ulanmagan", "CRM не подключён"))
+        return f"🩺 {at} — {r.L('tekshirib bo‘lmadi', 'не удалось проверить')}: {why}"
+    if v["ok"]:
+        return f"🩺 {at} — " + r.L("✅ CRM joyida, bot ishlaydi", "✅ CRM в порядке, бот работает")
+    return f"🩺 {at} — ⚠️ " + "; ".join(h(r.L(u, ru)) for _k, u, ru in v["problems"][:3])
+
+
 @screen("xk", "full")
 async def crm_link(ctx, r: Req):
     if r.args and r.args[0] == "chk":
@@ -767,6 +831,16 @@ async def crm_link(ctx, r: Req):
         await ui.toast(ctx.bot, r.chat_id, r.L("⏳ CRM'ga kirib ko'ryapman — natija shu chatga keladi",
                                                "⏳ Пробую войти в CRM — результат придёт сюда"))
     acc = ctx.crm_pusher.account()
+    if r.args and r.args[0] == "cw" and getattr(ctx, "crm_watch", None) is not None:      # 🩺 hozir tekshirish
+        err = _ready(ctx, r)
+        if err:
+            return err
+        await ui.toast(ctx.bot, r.chat_id, r.L("🩺 CRM'ni tekshiryapman…", "🩺 Проверяю CRM…"))
+        try:
+            await asyncio.wait_for(ctx.crm_watch.check(force_js=True), RESCAN_WAIT)
+        except asyncio.TimeoutError:
+            pass
+        ui.view(r, "xk")
     if r.args and r.args[0] == "pf" and ctx.crm is not None:
         ctx.crm.pin_forget(acc)
         ui.view(r, "xk")
@@ -779,12 +853,16 @@ async def crm_link(ctx, r: Req):
              "🔐 PIN — " + (r.L("✅ eslab qolingan (bot o'zi kiritadi)", "✅ запомнен (бот вводит сам)") if saved else
                            r.L("hali yo'q — birinchi kirishda so'raladi va eslab qolinadi",
                                "пока нет — спросит при первом входе и запомнит"))]
+    if getattr(ctx, "crm_watch", None) is not None:
+        lines.append(watch_line(ctx, r))
     hint = [r.L("<i>🔐 Kirishni tekshirish — bot CRM'ga kirib ko'radi. PIN so'ralsa, shu chatga yozasiz — bot uni "
                 "eslab qoladi.</i>",
                 "<i>🔐 Проверить вход — бот войдёт в CRM. Если спросит PIN — напишете сюда, бот его запомнит.</i>")]
     rows = ui.grid([(f"🤖 {r.L('CRM boti', 'Бот CRM')}", "xb"), (f"📲 {r.L('Akkaunt', 'Аккаунт')}", "xa")])
     rows.append([(f"🔐 {r.L('Kirishni tekshirish', 'Проверить вход')}", "xk:chk")]
                 + ([(f"🗑 {r.L('PIN unutilsin', 'Забыть PIN')}", "xk:pf")] if saved else []))
+    if getattr(ctx, "crm_watch", None) is not None:
+        rows.append([(f"🩺 {r.L('CRM ishlayaptimi — tekshirish', 'Работает ли CRM — проверить')}", "xk:cw")])
     rows.append(nav(r, "s"))
     return ui.join(title("🔗", "CRM", r.L("📣 Push va 📎 Shablonlar CRM'ga shu orqali kiradi",
                                           "📣 Пуш и 📎 Шаблоны входят в CRM через это")), "", card(lines), card(hint)), \
@@ -1449,6 +1527,60 @@ async def library(ctx, r: Req):
 
 
 # ───────────────────────── 🧾 natija
+RESCAN_WAIT = 120                                 # 🔄 hamma ro'yxat (statuslar bo'yicha ham) — sekinroq
+
+
+@screen("xv", "full")
+async def rescan(ctx, r: Req):
+    """🔄 Lidlarni qayta ko'rish: bot CRM'dagi lidlarni qaytadan sanaydi va nimalar bo'layotganini ko'rsatadi (faqat
+    sonlar — ism, kod va yozishma ko'rsatilmaydi)."""
+    cp = ctx.crm_pusher
+    head = title("🔄", r.L("LIDLAR — CRM'DA NIMA BOR", "ЛИДЫ — ЧТО В CRM"))
+    need = _ready(ctx, r)
+    if need:
+        return ui.join(head, "", card([need])), kb(nav(r, "u"))
+    acc = cp.account()
+    tok = NO_PIN.set(True)                                 # ekran PIN kutib qolmasin
+    try:
+        v = await asyncio.wait_for(cp.rescan(acc), RESCAN_WAIT)
+    except (CrmError, asyncio.TimeoutError) as exc:
+        why = str(exc) if isinstance(exc, CrmError) else r.L("CRM javob bermadi", "CRM не ответил")
+        return ui.join(head, "", card([f"⚠️ {h(why)}", r.L(*CRM_FIX)])), \
+            kb([(r.L("🔄 Qayta urinish", "🔄 Ещё раз"), "xv")], nav(r, "u"))
+    finally:
+        NO_PIN.reset(tok)
+    lines = [f"📲 {_acc_line(ctx, r)}", "",
+             r.L(f"📋 CRM'da: <b>{v['total']}</b> ta lid", f"📋 В CRM: <b>{v['total']}</b> лидов")]
+    if v["by_status"]:
+        rest = v["total"] - sum(n for _s, n in v["by_status"])
+        parts = [f"{h(name)} — {n}" for name, n in v["by_status"] if n]
+        if rest > 0:
+            parts.append(r.L(f"statussiz — {rest}", f"без статуса — {rest}"))
+        lines.append("🏷 " + " · ".join(parts))
+    for icon, uz, ru, k in (("🟡", "FD'da (stavka) — Push ketmaydi", "в FD (ставка) — Пуш не уходит", "fd"),
+                            ("💬", "javob kutyapti", "ждут ответа", "waiting"),
+                            ("🆕", "bugun kelgan yangi lid", "новые за сегодня", "new"),
+                            ("🚫", "chatni o'chirgan / bloklagan", "удалили чат / заблокировали", "gone")):
+        if v[k]:
+            lines.append(f"{icon} {r.L(uz, ru)}: <b>{v[k]}</b>")
+    sent = [f"№{p} — {n}" for p, n in v["by_push"]] + ([f"📱 APK — {v['apk_today']}"] if v["apk_today"] else [])
+    lines.append(r.L(f"📣 Bugun Push olgan: <b>{v['pushed_today']}</b>", f"📣 Получили Пуш сегодня: <b>{v['pushed_today']}</b>")
+                 + (f" ({' · '.join(sent)})" if sent else ""))
+    no = f" (№{v['push']})" if v["push"] else ""
+    lines.append(r.L(f"✅ Hozir ☀️ Push'ga tayyor{no}: <b>{v['ready']}</b>", f"✅ Готовы к ☀️ Пушу сейчас{no}: <b>{v['ready']}</b>"))
+    if not v["ready"]:
+        lines += _empty_hint(ctx, r, v["stat"], cp.repeat_minutes())
+    if v["fixed"]:
+        lines += ["", r.L(f"🧹 {v['fixed']} ta eski lid «bugungi yangi» deb sanalgan edi — tuzatildi.",
+                          f"🧹 {v['fixed']} старых лидов считались «новыми за сегодня» — исправлено.")]
+    if v["capped"]:
+        lines.append(r.L(f"⚠️ Ba'zi ro'yxatlar {LIST_MAX} taga yetdi — eng eski lidlar ko'rinmasligi mumkin.",
+                         f"⚠️ Некоторые списки дошли до {LIST_MAX} — самые старые могут быть не видны."))
+    lines += ["", r.L("<i>Faqat sonlar: lidlarning ismi va yozishmalari o'qilmaydi.</i>",
+                      "<i>Только числа: имена и переписка лидов не читаются.</i>")]
+    return ui.join(head, "", card(lines)), kb([(r.L("🔄 Yana ko'rish", "🔄 Ещё раз"), "xv")], nav(r, "u"))
+
+
 @screen("xh", "full")
 async def history(ctx, r: Req):
     cp = ctx.crm_pusher

@@ -496,6 +496,25 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
   - **⏱ Avto-dojim** — bot hamma sheriklarning akkauntlarini navbat bilan kuzatadi; har kim faqat o'z qoidalarini
     ko'radi; «✅ Yuborildi» — o'sha akkaunt egasiga.
   - **📎 🔁** — kim qo'shsa, ikkinchisiga ham (pastda, «🔁 Shablon — ikkala CRM'ga»).
+- **🔄 Lidlar** (📣 da; egasi, 2026-12-21: «CRM lidlarni yana bir ko'rib chiqadigan knopka — bot CRM'dagi aniq lidlar
+  va nima bo'layotganini tushunib olsin») — bot hamma ro'yxatni qaytadan oladi (300 dan ortig'i — statuslar bo'yicha)
+  va faqat SONLARNI ko'rsatadi: 📲 qaysi akkaunt, 📋 jami, 🏷 har status, FD, javob kutyapti, bugungi yangi, o'chirgan,
+  📣 bugun Push olgan (№ bo'yicha va 📱 APK), ✅ hozir ☀️ Push'ga tayyor. Noto'g'ri «bugungi yangi» belgilarini tozalaydi
+  («🧹 N ta … tuzatildi»). Ism, kod, yozishma ko'rsatilmaydi.
+- **Bo'sh karta — sababi bilan.** «Hozir yuboriladigan lid yo'q» bo'lsa, eng katta sababga qarab 💡 maslahat:
+  №N ni hamma olgan → «➕ Yangi Push»; yaqinda Push olgan → 🔁 Takror (0 — cheklovsiz); 🗓 davr; bugungi yangi → 🔄 Lidlar.
+- **🩺 CRM nazorati** (`crm_watch.py`; egasi, 2026-12-21: «CRM'da nimadir o'zgarsa, skeletni olib ko'rib menga xabar
+  bersin — bot ishlamay qoladigan darajada bo'lsa»). Har 30 daqiqada (ishga tushgach 3 daqiqada) bot ishlatadigan
+  narsalarni tekshiradi: kirish, chatlar ro'yxati (o'qiladimi, vaqtlari bormi), lid statuslari, «javob kutyapti»,
+  shablon papkalari, shablon menyusi. CRM sahifasidagi dastur fayllari ro'yxati o'zgarsa (yoki kuniga bir marta)
+  CRM'ning chats*.js fayllarini o'qib, bot ishlatadigan yo'llar (`/chats/list`, `/send`, `/catalog/send`, `tpl/feed`,
+  `tpl/folders`, `templates/files`…) joyidami — tekshiradi. Lid chatlari ochilmaydi. Muammo bo'lsa — egalariga bitta
+  xabar: nima ishlamaydi, «Claude'ga yuboring» qatori (`crm-watch … fp=…`, lid ma'lumotisiz), 👌 OK. O'sha muammo
+  qayta aytilmaydi; tuzalsa — «✅ CRM yana joyida». O'tkinchi xato (tarmoq, 5xx) — ikki marta ketma-ket bo'lsagina.
+  PIN kerak yoki CRM ulanmagan bo'lsa — tekshirmaydi, xabar yo'q. ⚙️ → 🔗 CRM: «🩺 HH:MM — ✅ CRM joyida» va
+  «🩺 CRM ishlayaptimi — tekshirish» tugmasi. Bazada faqat holat (`crm_watch`: kalitlar, fayl ro'yxati xeshi).
+  Bot o'z kodini o'zi o'zgartira olmaydi: qayta urinadi, qayta kiradi, buzuq chatni o'tkazadi, tizimli xatoda
+  to'xtaydi va xabar beradi — tuzatishni Claude qiladi.
 - **🔐 Kirishni tekshirish** — CRM'ga kirib ko'radi: «PUSH» papkasidagi shablonlar, chatlar va lid statuslari soni.
   Yangi qurilmaga CRM PIN so'rasa — bot shu chatda so'raydi (xabar darhol o'chadi), qurilma kaliti
   `crm_key:<akkaunt>`. Ekranlar (🏷, ☀️ hisob, 📎) PIN kutmaydi: CRM'ga kirib bo'lmasa — sababi,
@@ -520,7 +539,9 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
   faqat ko'chirish paytida xotirada.
 
 1. **⚙️ Push sozlamalari** — 🔢 bir martada nechta (0 — hammasiga), ⚡ tezlik, ⏱ bo'lib yuborish, ⏳ jim turgan,
-   🔁 takror (kamida 3 soat), 🗓 davr (7 / 14 / 30 / 60 kun, hammasi yoki 📆 sana oralig'i), ⛓ zanjir (yoqilgan),
+   🔁 takror (o'zingiz qo'yasiz: daqiqa yoki «2 soat», 0 — cheklovsiz, ko'pi bilan 7 kun; egasi, 2026-12-21: «180
+   qat'iy ekan, o'zgartirsa bo'ladigan qil». Yangilanishda avvalgi qiymat — kamida 180 — saqlandi, hech kimda o'zi
+   o'zgarmadi), 🗓 davr (7 / 14 / 30 / 60 kun, hammasi yoki 📆 sana oralig'i), ⛓ zanjir (yoqilgan),
    🧊 javobsiz — nechta Push'dan keyin (3). 📅 baza sanasi yo'q (egasi: «bazani men emas, bot tekshirsin — eski CRM yo'q,
    yangisiga eskidagi hamma lid o'tmagan»): CRM'dagi har bir lid — baza, qanchalik eskisiga ketishini 🗓 davr belgilaydi.
 2. **🏷 Statuslar** — CRM'dagi lid statuslari tugma bo'lib turadi (ro'yxat CRM'ning o'zidan). Push faqat belgilangan
@@ -559,7 +580,9 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
      FD'da bo'lgan bo'lsa — ertadan oddiy lid. Boshqa operatordan to'da bo'lib ko'chib kelgan chatlar (o'rin bosish) —
      yangi lid emas (egasi, 2026-12-21: «boshqa operatorning lidlari menga o'tadi … bot ularni yangi lid deb Push
      yubormayapti»). Bot buni o'zi kuzatadi (⏱ fon har 10 daqiqada ro'yxatni ko'radi; bazada faqat
-     chat ID va vaqt — `crm_seen`). Bot birinchi marta ishga tushganda kechagacha yozishganlar — eski lid;
+     chat ID va vaqt — `crm_seen`). Bugun yozishmagan chat hech qachon «bugungi yangi» emas — bot uni endi ko'rgan
+     bo'lsa ham (300 dan keyingi eski lidlar yoki sherik akkaunti bugun ulangani; egasi, 2026-12-21: «sherigimda lidlar
+     yo'qdek»). Bot endi ko'rgan va bugun yozishgan chat — faqat o'sha kuni o'tkaziladi;
    - **⛓ zanjir** (yoqilgan; egasi: «doimiy zanjir — birinchisiga javob bergan lid jim bo'lib qolib ketishi mumkin»):
      har lid navbatdagi Push'ni oladi — №1 ni olgan keyingi safar №2 ni, keyin №3 ni. Javob yozgan lid ham zanjirda
      qoladi: yana jim bo'lsa — navbatdagisi ketadi. Zanjirni tugatganga — hech narsa (yangi Push qo'shsangiz — unga

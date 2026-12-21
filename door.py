@@ -34,7 +34,7 @@ from aiohttp import web
 from . import variants as V
 from .context import ACTOR
 from .crm import LIST_MAX, NO_PIN, CrmError, seal_text, unseal_text
-from .crm_push import COLD
+from .crm_push import COLD, MARKS, NOREPLY
 from .timeutil import day_start
 
 log = logging.getLogger("door")
@@ -53,6 +53,7 @@ BUSY_WAIT = 3600                   # vaqti kelganda shu akkauntda boshqa Push ke
 MAX_BODY = 64 * 1024
 TEXT_MAX = 4000
 PERIODS = ("today", "yesterday", "week", "older", "all")
+LISTS = ("all", "cold", "noreply_today")             # + «status:N»
 ACTIONS = ("push", "text")
 FAR = 1 << 62
 
@@ -256,7 +257,7 @@ class Door:
             if not isinstance(lists, list) or not all(isinstance(x, str) for x in lists) or len(lists) > 30:
                 raise Fail("bad_list", "Ro'yxat noto'g'ri")
             for key in lists:
-                if key not in ("all", "cold") and not (key.startswith("status:") and len(key) > 7):
+                if key not in LISTS and not (key.startswith("status:") and len(key) > 7):
                     raise Fail("bad_list", f"Bunday ro'yxat yo'q: {key[:40]}")
             spec["lists"] = list(dict.fromkeys(lists))
             period = who.get("period")
@@ -297,7 +298,9 @@ class Door:
         return o
 
     async def _statuses(self, sess, lists: list[str]) -> dict:
-        """«status:N» -> {N: nomi}; CRM'da yo'q status — xato. «cold» — 🧊 javob bermaganlar."""
+        """«status:N» -> {N: nomi}; CRM'da yo'q status — xato. «cold» — 🧊 javob bermaganlar, «noreply_today» — bugun
+        Push olib javob bermaganlar (egasi, 2026-12-21: «AI'ga "bugun Push olib javob bermaganlarga shu xabarni yubor"
+        desam, bajarsin»)."""
         want = [k[7:] for k in lists if k.startswith("status:")]
         out: dict = {}
         if want:
@@ -308,6 +311,8 @@ class Door:
                 out[v] = names[v]
         if "cold" in lists:
             out[COLD] = "🧊"
+        if "noreply_today" in lists:
+            out[NOREPLY] = "📭"
         return out
 
     def _session(self, uid: int):
@@ -341,7 +346,8 @@ class Door:
         skipped = {"fd": st["fd"], "new_today": st["new"], "recent": st["busy"] + st["repeated"],
                    "waiting": st["waiting"], "gone": st["gone"] + st["refused"],
                    "got_before": st["got_before"] + st["done"], "cold": st["cold"] + st["warm"],
-                   "period": st["window"], "missing": st["missing"]}
+                   "period": st["window"], "missing": st["missing"], "replied": st.get("replied", 0),
+                   "not_pushed_today": st.get("unpushed", 0)}
         plan_id = secrets.token_urlsafe(12)
         self.plans[plan_id] = {"uid": uid, "device": device, "spec": spec, "exp": self.clock() + PLAN_TTL}
         lines = self.card_lines(spec, len(aud["items"]), aud["pool"], skipped, later)
@@ -364,10 +370,12 @@ class Door:
             return "👤 Lidlar: " + ", ".join(spec["codes"][:10]) + (f" va yana {len(spec['codes']) - 10} ta"
                                                                      if len(spec["codes"]) > 10 else "")
         sts = spec.get("sts") or {}
-        names = [n for k, n in sts.items() if k != COLD]
+        names = [n for k, n in sts.items() if k not in MARKS]
         parts = ["🏷 " + ", ".join(names) if names else "👥 Hamma lidlar"]
         if COLD in sts:
             parts.append("🧊 faqat javob bermaganlar")
+        if NOREPLY in sts:
+            parts.append("📭 faqat bugun Push olib javob bermaganlar")
         per = spec.get("period")
         if per:
             win = self.window(per, spec["at"])
@@ -375,7 +383,7 @@ class Door:
             if per == "yesterday":
                 label += f" ({datetime.fromtimestamp(win[0], self.ctx.tz):%d.%m})"
             parts.append(label)
-        else:
+        elif NOREPLY not in sts:
             parts.append("🗓 davr — Push sozlamangizdagidek")
         return " · ".join(parts)
 
@@ -385,7 +393,9 @@ class Door:
         sk = [f"{label} {skipped[k]}" for k, label in (("fd", "FD'da"), ("new_today", "bugungi yangi"),
                                                         ("recent", "yaqinda gaplashgan"), ("waiting", "javob kutyapti"),
                                                         ("gone", "chatni o'chirgan"), ("got_before", "oldin olgan"),
-                                                        ("cold", "🧊"), ("period", "davrdan tashqari"))
+                                                        ("cold", "🧊"), ("period", "davrdan tashqari"),
+                                                        ("replied", "Push'dan keyin yozishgan"),
+                                                        ("not_pushed_today", "bugun Push olmagan"))
               if skipped.get(k)]
         if sk:
             lines.append("O'tkaziladi: " + " · ".join(sk))
@@ -464,7 +474,8 @@ class Door:
                 continue
             name = re.sub(r" · \d+/\d+$", "", push_name(self.ctx, p) or "")   # 🎲 «… · 1/3» — raqamisiz
             pushes.append({"no": p["id"], "kind": p["kind"], "variants": cp.nvars(p), "title": name})
-        lists = [{"key": "all", "title": "Hamma lidlar"}, {"key": "cold", "title": "🧊 Javob bermaganlar"}]
+        lists = [{"key": "all", "title": "Hamma lidlar"}, {"key": "cold", "title": "🧊 Javob bermaganlar"},
+                 {"key": "noreply_today", "title": "📭 Bugun Push olib javob bermaganlar"}]
         lists += [{"key": f"status:{v}", "title": n} for v, n in sts if v]
         return {"pushes": pushes, "lists": lists, "periods": list(PERIODS),
                 "soni": min(cp.limit() or MAX_LIMIT, MAX_LIMIT)}
