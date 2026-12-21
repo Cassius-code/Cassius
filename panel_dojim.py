@@ -49,6 +49,21 @@ def _short(s: str, n: int = 32) -> str:
     return h(s[:n] + "…") if len(s) > n else h(s)
 
 
+_SOON: set = set()
+
+
+async def _names_soon(ctx, rules, wait: float = 3.0) -> None:
+    """Ekran nomlarni ko'pi bilan wait soniya kutadi, qolgani fonda — CRM sekin bo'lsa tugma qotib qolmasin
+    (egasi, 2026-12-21: «bot sekin ishlayapti va qotishlar bor»)."""
+    t = asyncio.create_task(_names(ctx, rules))
+    _SOON.add(t)
+    t.add_done_callback(_SOON.discard)
+    try:
+        await asyncio.wait_for(asyncio.shield(t), wait)
+    except Exception:
+        pass
+
+
 async def _names(ctx, rules, force: bool = False, soon: bool = False) -> bool:
     """Shablon nomi va 2-matn bazada saqlanmaydi (egasi, 2026-12-09: «sen va server nomini ko'rmasin») — CRM'dan
     olinib, faqat xotirada turadi. soon — unutilishiga oz qolganlari ham (bosh menyu nom yo'qolib-chiqib turmasin).
@@ -148,10 +163,11 @@ async def menu_lines(ctx, r: Req) -> list[str]:
     bg = _BG[0]
     if bg is None or bg.done():                           # nom yo'q yoki unutilay deb qolgan — fonda CRM'dan
         _BG[0] = bg = asyncio.create_task(_names(ctx, used, soon=True))
-    try:
-        await asyncio.wait_for(asyncio.shield(bg), 2)     # menyu kutib qolmasin: ulgurmasa — keyingi yangilanishda
-    except Exception:
-        pass
+    if not ui.LIVE.get():                                 # jonli yangilanish CRM'ni umuman kutmaydi
+        try:
+            await asyncio.wait_for(asyncio.shield(bg), 1.5)   # menyu kutib qolmasin: ulgurmasa — keyingi yangilanishda
+        except Exception:
+            pass
     for p in wait[:MENU_MAX]:
         x = rules.get(p["rule_id"])
         if x is None:
@@ -225,7 +241,7 @@ async def dojim_home(ctx, r: Req):
     WIZ.pop(r.uid, None)
     dj, acc = ctx.dojim, ctx.crm_pusher.account()
     rules = [x for x in dj.rules() if x["acc_id"] == acc]  # har sherik — o'z akkauntining qoidalari
-    await _names(ctx, rules)
+    await _names_soon(ctx, rules)
     head = title("⏱", r.L("AVTO-DOJIM", "АВТО-ДОЖИМ"), r.L("matningizdan keyin bot o'zi davom ettiradi",
                                                          "после вашего текста бот продолжит сам"))
     how = [r.L("1) Siz CRM'da lidga o'z matningizni yozasiz.", "1) Вы пишете лиду в CRM свой текст."),
@@ -322,7 +338,7 @@ async def _card(ctx, r: Req, rid: int, act: str = "", note: str = ""):
         r.args = []
         return await dojim_home(ctx, r)
     acc = ctx.crm_pusher.account()
-    await _names(ctx, [x])
+    await _names_soon(ctx, [x])
     lines = [f"💬 {r.L('Matningiz', 'Ваш текст')}: <i>{h(x['trig'][:300])}</i>",
              f"🌐 {r.L('CRM’dagi ruscha ko‘rinishi', 'Русский вид в CRM')}: "
              + (f"<i>{h(x['trig_ru'][:300])}</i>" if x["trig_ru"] else

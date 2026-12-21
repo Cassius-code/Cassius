@@ -9,6 +9,7 @@ bo'lsa (bazaga yozgan, xabar yuborgan) — qayta bajarilmaydi, o'sha paytdagi ko
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import functools
 import html
 import logging
@@ -31,6 +32,9 @@ _LOCKS: dict[int, asyncio.Lock] = {}
 TOUCH: dict[int, float] = {}           # chat_id -> foydalanuvchi oxirgi marta tugma bosgan / yozgan (monotonic)
 STORE = None                           # Database: panel xabari id si qayta ishga tushganda ham esda qolsin
 _bg: set = set()
+# jonli yangilanish (bosh menyu, 📣) chizayotgan ekran — CRM'ni kutmaydi: nomlar fonda olinadi, keyingi yangilanishda
+# chiqadi (egasi, 2026-12-21: «bot sekin ishlayapti va qotishlar bor»)
+LIVE: contextvars.ContextVar = contextvars.ContextVar("live", default=False)
 
 
 # ───────────────────────── kiritish holati (bazada ham)
@@ -362,19 +366,29 @@ async def _show(bot, chat_id: int, text: str, markup, edit_id: int | None, fresh
         await _drop(bot, chat_id, target)
 
 
-async def toast(bot, chat_id: int, text: str, seconds: float = 4.0) -> None:
+async def toast(bot, chat_id: int, text: str, seconds: float = 4.0, html: bool = True) -> None:
     """Qisqa bildirishnoma (panel ostida), bir necha soniyadan keyin o'chadi."""
     try:
-        msg = await bot.send_message(chat_id, text, parse_mode="HTML")
+        msg = await bot.send_message(chat_id, text, parse_mode="HTML" if html else None)
     except Exception:
+        return
+    vanish(bot, chat_id, [msg], seconds)
+
+
+def vanish(bot, chat_id: int, msgs, seconds: float) -> None:
+    """Shu xabarlar seconds soniyadan keyin chatdan o'chadi (egasi: «shaxsiy chat toza tursin»)."""
+    ids = [getattr(m, "message_id", m) for m in msgs or () if m is not None]
+    ids = [i for i in ids if isinstance(i, int)]
+    if not ids:
         return
 
     async def later():
         await asyncio.sleep(seconds)
-        try:
-            await msg.delete()
-        except Exception:
-            pass
+        for i in ids:
+            try:
+                await bot.delete_message(chat_id, i)
+            except Exception:
+                pass
     bg(later())
 
 

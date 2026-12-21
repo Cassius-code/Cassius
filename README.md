@@ -672,6 +672,21 @@ shablonlarni CRM'ga ko'chirish kerak va har biriga nom berish kerak».
    nom berilgach (yoki ✅ / ⏭ / ⏹ dan keyin) chatdan o'chadi. CRM PIN so'rovi ham PIN yozilgach (yoki 3 daqiqa o'tib)
    o'chadi; siz yozgan PIN darhol o'chadi.
 
+## 🧹 Chat toza va bot qotmaydi (egasi, 2026-12-21)
+
+«Bot sekin ishlayapti va qotishlar bor. Shaxsiy chat to'lib ketyapti xabarga — toza tursin deganman.»
+
+- **Bot yuborgan xabarlar o'zi o'chadi** — natija 📣 va bosh menyuda baribir ko'rinib turadi:
+  ➕ Yangi Push — bitta qisqa xabar (✅ qo'shildi, 🎲 variantlar, 🔁 ikkinchi CRM) — 20 soniyada (xato yoki 🎲 misollar
+  bo'lsa — 1 daqiqada); Push tugadi / to'xtadi — 1 daqiqada; 🔐 Kirishni tekshirish natijasi — 1 daqiqada; 📤 ko'chirish
+  natijasi — 2 daqiqada; 👁 Ko'rish'da yuborilgan shablon — 2 daqiqada. ⏱ «✅ Yuborildi» — avvalgidek «👌 OK» bilan
+  (yoki 🔕 bilan umuman kelmaydi); 💾 haftalik zaxira fayli o'chmaydi.
+- **Jonli yangilanish (bosh menyu, 📣) CRM'ni kutmaydi**: ilgari 📣 har daqiqada Push nomlarini CRM'dan olishda 15
+  soniyagacha kutar va shu paytda panel qulfda turardi — tugma bosilsa qotib qolardi. Endi jonli chizish qulfsiz va
+  CRM'siz (`ui.LIVE`): nomlar fonda olinadi, keyingi yangilanishda chiqadi. Tugma bosilganda ekran nomni ko'pi bilan
+  1,5 soniya kutadi (⏱ Avto-dojim — 3 soniya), qolgani fonda.
+- 3 soniyadan sekin chizilgan ekran logga yoziladi (faqat ekran nomi) — qayerda qotayotgani ko'rinadi.
+
 ## ⏱ Avto-dojim (bosh menyuda)
 
 Egasi (2026-12-09): «man CRM'da qaysidir lidga o'zimning matnimni yuborganimdan keyin bot unga 10–20 yoki men belgilagan

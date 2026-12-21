@@ -5,6 +5,7 @@ import asyncio
 import contextvars
 import logging
 import re
+import time
 from datetime import datetime
 
 from aiogram import F, Router
@@ -16,6 +17,7 @@ from . import ui
 from .ui import Req, card, grid, h, kb, screen, title
 
 log = logging.getLogger("panel")
+SLOW_SCREEN = 3.0                       # soniya: ekran shundan sekin chizilsa — logga (qayerda qotayotgani)
 CUR_CHAT: contextvars.ContextVar = contextvars.ContextVar("panel_chat", default=None)
 
 
@@ -192,18 +194,27 @@ async def live_refresh(ctx) -> int:
         if _t.monotonic() - _LIVE_LAST.get(chat, 0) < FAST_VIEWS.get(base, LIVE_EVERY) - 0.5:
             continue
         _LIVE_LAST[chat] = _t.monotonic()
-        async with ui.lock(chat):
-            mid = ui.panel_id(chat)
-            if ui.VIEW.get(chat) != view or not mid:
-                continue                                   # foydalanuvchi boshqa ekranga o'tdi
-            req = make_req(ctx, chat, chat, base)
-            fn, need = ui.SCREENS[base]
-            if not req.can(need) or ctx.notifier.locked(chat):  # 🔒 qulflangan panel — yangilanmaydi
-                ui.VIEW.pop(chat, None)
-                continue
+        mid = ui.panel_id(chat)
+        if not mid:
+            continue
+        req = make_req(ctx, chat, chat, base)
+        fn, need = ui.SCREENS[base]
+        if not req.can(need) or ctx.notifier.locked(chat):     # 🔒 qulflangan panel — yangilanmaydi
+            ui.VIEW.pop(chat, None)
+            continue
+        # ekran qulfsiz chiziladi (CRM'ni kutmaydi — ui.LIVE): shu paytda tugma bosilsa, u kutib qolmaydi
+        # (egasi, 2026-12-21: «bot sekin ishlayapti va qotishlar bor»)
+        tok = ui.LIVE.set(True)
+        try:
             res = await fn(ctx, req)
-            if not isinstance(res, tuple) or res[0] == ui.SHOWN.get(chat):
-                continue
+        finally:
+            ui.LIVE.reset(tok)
+        if not isinstance(res, tuple) or res[0] == ui.SHOWN.get(chat):
+            continue
+        async with ui.lock(chat):
+            if ui.VIEW.get(chat) != view or ui.panel_id(chat) != mid or \
+                    _t.monotonic() - ui.TOUCH.get(chat, 0) < QUIET_AFTER_TAP:
+                continue                                   # chizilguncha foydalanuvchi boshqa ekranga o'tdi
             text, markup = res
             try:
                 await ctx.bot.edit_message_text(text, chat_id=chat, message_id=mid, reply_markup=markup,
@@ -371,6 +382,7 @@ def build_router(ctx) -> Router:
         eff = [0]
         EFFECTS.set(eff)
         CUR_CHAT.set(req.chat_id)
+        t0 = time.monotonic()
         try:
             res = await fn(ctx, req)
         except ui.Gone:
@@ -383,6 +395,9 @@ def build_router(ctx) -> Router:
             res = req.L("⚠️ Xatolik, qayta urinib ko'ring", "⚠️ Ошибка, попробуйте ещё раз")
         finally:
             EFFECTS.set(None)
+            took = time.monotonic() - t0
+            if took > SLOW_SCREEN:                     # qayerda sekin — logda (faqat ekran nomi)
+                log.info("Sekin ekran %s: %.1f s", prefix, took)
         await render(req, res, edit_id=edit_id, effects=eff[0])
 
     async def locked_input(message: Message) -> bool:

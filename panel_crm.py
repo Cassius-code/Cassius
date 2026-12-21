@@ -144,6 +144,12 @@ def crm_line(ctx, r: Req) -> str:
 
 NAMES_TRY: dict[int, float] = {}                 # akkaunt → oxirgi so'rov (CRM javob bermasa — ekran har safar kutmasin)
 NAMES_WAIT = 15                                  # nomlar CRM'dan shuncha soniyada kelmasa — ekran nomsiz chiqadi
+NAMES_SHORT = 1.5                                # tugma bosilganda ekran nomni shunchagina kutadi — qolgani fonda,
+                                                 # keyingi yangilanishda chiqadi (egasi, 2026-12-21: «qotishlar bor»)
+NAMES_BG: dict[int, asyncio.Task] = {}
+# chat toza tursin (egasi, 2026-12-21: «shaxsiy chat to'lib ketyapti xabarga — toza tursin deganman»): bot o'zi
+# yuborgan xabarlar shuncha soniyadan keyin o'chadi; natija 📣 va bosh menyuda baribir ko'rinib turadi
+KEEP_SHORT, KEEP_NOTE, KEEP_LONG = 20, 60, 120
 
 
 def push_name(ctx, p) -> str:
@@ -164,6 +170,18 @@ async def push_names(ctx, force: bool = False) -> None:
     if time.monotonic() - NAMES_TRY.get(acc, -1e9) < (5 if force else 60):
         return
     NAMES_TRY[acc] = time.monotonic()
+    task = NAMES_BG.get(acc)
+    if task is None or task.done():
+        NAMES_BG[acc] = task = asyncio.create_task(_push_names(ctx, acc))
+    wait = 0 if ui.LIVE.get() else NAMES_WAIT if force else NAMES_SHORT
+    if wait:
+        try:
+            await asyncio.wait_for(asyncio.shield(task), wait)
+        except Exception:
+            pass                                    # ulgurmadi — ekran nomsiz, nom fonda keladi
+
+
+async def _push_names(ctx, acc: int) -> None:
     tok = NO_PIN.set(True)
     try:
         remember(await asyncio.wait_for(ctx.crm.session(acc).templates(PUSH_FOLDER), NAMES_WAIT))
@@ -506,9 +524,9 @@ def _run_job(ctx, r: Req, slot: str) -> None:
     async def job():
         res = await cp.run(slot, lambda acc: pin_asker(ctx, chat, uid, lang, _acc_name(ctx, r, acc)))
         if res.get("error") == "no_acc":
-            await ctx.bot.send_message(chat, L("⚠️ Push boshlanmadi: sizning CRM akkauntingiz tanlanmagan — ⚙️ → 🔗 CRM "
-                                               "→ 📲 Akkaunt", "⚠️ Пуш не начат: ваш аккаунт CRM не выбран — ⚙️ → "
-                                               "🔗 CRM → 📲 Аккаунт"))
+            await ui.toast(ctx.bot, chat, L("⚠️ Push boshlanmadi: sizning CRM akkauntingiz tanlanmagan — ⚙️ → 🔗 CRM "
+                                            "→ 📲 Akkaunt", "⚠️ Пуш не начат: ваш аккаунт CRM не выбран — ⚙️ → "
+                                            "🔗 CRM → 📲 Аккаунт"), KEEP_NOTE)
         if res.get("error"):
             return
         v = next(iter(res["stats"].values()))
@@ -529,7 +547,7 @@ def _run_job(ctx, r: Req, slot: str) -> None:
         if v.get("capped"):
             lines.append(L(f"⚠️ CRM ro'yxatni {LIST_MAX} tagacha beradi — undan eskilari ko'rinmadi.",
                            f"⚠️ CRM отдаёт список до {LIST_MAX} — более старые не видны."))
-        await ctx.bot.send_message(chat, "\n".join(lines))
+        await ui.toast(ctx.bot, chat, "\n".join(lines), KEEP_NOTE, html=False)   # natija 📣 va menyuda ham bor
     ui.bg(job())
 
 
@@ -839,7 +857,7 @@ def _check_job(ctx, r: Req, acc: int | None = None, bot: str | None = None) -> N
         except Exception as exc:
             log.exception("CRM kirishni tekshirish")
             text = f"⚠️ {name}: CRM ({type(exc).__name__})"
-        await ctx.bot.send_message(chat, text)
+        await ui.toast(ctx.bot, chat, text, KEEP_NOTE, html=False)
     ui.bg(job())
 
 
@@ -1029,7 +1047,7 @@ def _copy_job(ctx, r: Req) -> None:
         if stop:
             out.append("⚠️ " + L("To'xtadi: ", "Остановлено: ") + stop.removeprefix("⚠️ ")
                        + L(" — qayta bossangiz, qolganidan davom etadi.", " — нажмите снова, продолжит с оставшихся."))
-        await ctx.bot.send_message(chat, "\n".join(out), parse_mode="HTML")
+        await ui.toast(ctx.bot, chat, "\n".join(out), KEEP_LONG)
     ui.bg(job())
 
 
@@ -1305,12 +1323,13 @@ async def _create(ctx, r: Req, p: dict, raw: str):
             many = len(texts) > 1
             tid, kind = await _put(s, folder, f"{name} · 1/{len(texts)}" if many else name, dict(p, text=texts[0]))
         except CrmError as exc:
-            await ctx.bot.send_message(chat, L(f"⚠️ №{pid} CRM'ga qo'shilmadi: {exc}", f"⚠️ №{pid} не добавлен в CRM: {exc}"))
+            await ui.toast(ctx.bot, chat, L(f"⚠️ №{pid} CRM'ga qo'shilmadi: {exc}", f"⚠️ №{pid} не добавлен в CRM: {exc}"),
+                           KEEP_NOTE, html=False)
             return
         except Exception as exc:
             log.exception("CRM Push shabloni")
-            await ctx.bot.send_message(chat, L(f"⚠️ №{pid} CRM'ga qo'shilmadi ({type(exc).__name__})",
-                                               f"⚠️ №{pid} не добавлен в CRM ({type(exc).__name__})"))
+            await ui.toast(ctx.bot, chat, L(f"⚠️ №{pid} CRM'ga qo'shilmadi ({type(exc).__name__})",
+                                            f"⚠️ №{pid} не добавлен в CRM ({type(exc).__name__})"), KEEP_NOTE)
             return
         if kind != p["kind"]:
             ctx.db.run("UPDATE crm_pushes SET kind=? WHERE id=?", (kind, pid))
@@ -1329,22 +1348,19 @@ async def _create(ctx, r: Req, p: dict, raw: str):
             made += 1
         cp.set_vars(pid, made)
         cp.set_current(pid)
+        # bitta qisqa xabar — o'zi o'chadi (egasi, 2026-12-21: «chat toza tursin»); Push 📣 da ko'rinib turadi
+        msg = [L(f"✅ №{pid} «{h(name)}» CRM'ga qo'shildi", f"✅ №{pid} «{h(name)}» добавлен в CRM")
+               + (L(" — ⛓ zanjirning oxiriga.", " — в конец ⛓ цепочки.") if cp.chain_on() else
+                  L(" — endi hozirgi Push.", " — теперь текущий Пуш."))]
+        keep = KEEP_SHORT
         if many:
-            ex = "\n".join(f"{k}) <i>{h(t[:140])}{'…' if len(t) > 140 else ''}</i>" for k, t in enumerate(texts[:3], 1))
-            await ctx.bot.send_message(chat, L(f"🎲 <b>{made}</b> xil matn — har lidga tasodifiy biri ketadi. Masalan:",
-                                               f"🎲 <b>{made}</b> вариантов — каждому лиду случайный. Например:")
-                                       + "\n" + ex + (("\n⚠️ " + L(f"{len(texts) - made} tasi qo'shilmadi: ",
-                                                                     f"{len(texts) - made} не добавлены: ")
-                                                        + why.removeprefix("⚠️ ")) if made < len(texts) else ""),
-                                       parse_mode="HTML")
-        if cp.chain_on():
-            await ctx.bot.send_message(chat, L(f"✅ №{pid} «{name}» CRM'ga qo'shildi («{PUSH_FOLDER}» papkasi) — ⛓ "
-                                               "zanjirning oxiriga.", f"✅ №{pid} «{name}» добавлен в CRM (папка "
-                                               f"«{PUSH_FOLDER}») — в конец ⛓ цепочки."))
-        else:
-            await ctx.bot.send_message(chat, L(f"✅ №{pid} «{name}» CRM'ga qo'shildi («{PUSH_FOLDER}» papkasi). Bu endi "
-                                               "hozirgi Push.", f"✅ №{pid} «{name}» добавлен в CRM (папка "
-                                               f"«{PUSH_FOLDER}»). Теперь это текущий Пуш."))
+            keep = KEEP_NOTE
+            msg.append(L(f"🎲 <b>{made}</b> xil matn — har lidga tasodifiy biri ketadi. Masalan:",
+                         f"🎲 <b>{made}</b> вариантов — каждому лиду случайный. Например:"))
+            msg += [f"{k}) <i>{h(t[:140])}{'…' if len(t) > 140 else ''}</i>" for k, t in enumerate(texts[:3], 1)]
+            if made < len(texts):
+                msg.append("⚠️ " + L(f"{len(texts) - made} tasi qo'shilmadi: ", f"{len(texts) - made} не добавлены: ")
+                           + why.removeprefix("⚠️ "))
         others = [a for a in cp.accounts() if a != acc and ctx.crm.client_of(a) is not None]
         bad = []
         for other in others:                               # 📚 umumiy ro'yxat — sheriklarning CRM'iga ham
@@ -1352,15 +1368,16 @@ async def _create(ctx, r: Req, p: dict, raw: str):
             if len(cp.variants(pid, other)) < made:
                 bad.append(st["why"] or L("hali ko'chirilmoqda", "ещё копируется"))
         if others:
-            await ctx.bot.send_message(chat, L("🔁 Ikkinchi CRM'ga ham ✅", "🔁 Во вторую CRM тоже ✅") if not bad else
-                                       "⚠️ " + L("🔁 Ikkinchi CRM'ga ko'chmadi: ", "🔁 Во вторую CRM не скопирован: ")
-                                       + bad[0].removeprefix("⚠️ ") + L(" — bot keyinroq o'zi qayta uradi.",
-                                                                        " — бот повторит позже сам."))
+            msg.append(L("🔁 Ikkinchi CRM'ga ham ✅", "🔁 Во вторую CRM тоже ✅") if not bad else
+                       "⚠️ " + L("🔁 Ikkinchi CRM'ga ko'chmadi: ", "🔁 Во вторую CRM не скопирован: ")
+                       + bad[0].removeprefix("⚠️ ") + L(" — bot keyinroq o'zi qayta uradi.", " — бот повторит позже сам."))
+            keep = max(keep, KEEP_NOTE if bad else keep)
+        await ui.toast(ctx.bot, chat, "\n".join(msg), keep)
     ui.bg(job())
     r.args = []
     out = await home(ctx, r)
-    return ui.join(out[0], "", card([r.L("⏳ CRM'ga qo'shilmoqda — tayyor bo'lsa shu chatga xabar keladi.",
-                                          "⏳ Добавляю в CRM — когда будет готово, придёт сообщение.")])), out[1]
+    return ui.join(out[0], "", card([r.L("⏳ CRM'ga qo'shilmoqda — tayyor bo'lsa qisqa xabar keladi (o'zi o'chadi).",
+                                          "⏳ Добавляю в CRM — когда будет готово, придёт короткое сообщение (само удалится).")])), out[1]
 
 
 # ───────────────────────── 📚 Push'lar
@@ -1764,7 +1781,8 @@ async def _tpl_card(ctx, r: Req, j: int, act: str = "", note: str = ""):
             note = "⚠️ " + r.L(f"{q} ko'rsatilmadi: ", f"{q} не показан: ") + _crm_err(r, exc).removeprefix("⚠️ ")
         else:                                            # panel ko'rsatilgan shablon ostiga tushadi
             ui.view(r, f"xt:t:{j}")
-            text, markup = await _tpl_card(ctx, r, j, note=r.L(f"👁 {q} — yuqorida.", f"👁 {q} — выше."))
+            text, markup = await _tpl_card(ctx, r, j, note=r.L(f"👁 {q} — yuqorida (2 daqiqadan keyin o'zi o'chadi).",
+                                                                   f"👁 {q} — выше (само удалится через 2 минуты)."))
             async with ui.lock(r.chat_id):
                 await ui.show(ctx.bot, r.chat_id, text, markup, fresh=True, view=None)
             return None
@@ -1793,13 +1811,22 @@ def _where(cur: dict) -> str:
 
 
 async def _preview(ctx, r: Req, t: dict) -> None:
-    """👁 Shablonni shu chatga yuborish — qanday chiqqanini ko'rish uchun (matn — o'zi; fayl — CRM'dan olib)."""
+    """👁 Shablonni shu chatga yuborish — qanday chiqqanini ko'rish uchun (matn — o'zi; fayl — CRM'dan olib).
+    Ko'rib bo'lingach o'zi o'chadi (egasi, 2026-12-21: «shaxsiy chat toza tursin»)."""
+    sent = []
+    try:
+        await _preview_send(ctx, r, t, sent)
+    finally:
+        ui.vanish(ctx.bot, r.chat_id, sent, KEEP_LONG)
+
+
+async def _preview_send(ctx, r: Req, t: dict, sent: list) -> None:
     from aiogram.types import BufferedInputFile
     chat, txt = r.chat_id, (t["ru"] or t["uz"]).strip()
     if t["kind"] == "text":
         if not txt:
             raise CrmError(r.L("matni topilmadi", "текст не найден"))
-        await ctx.bot.send_message(chat, txt[:4096], parse_mode=None)
+        sent.append(await ctx.bot.send_message(chat, txt[:4096], parse_mode=None))
         return
     tok = NO_PIN.set(True)
     try:
@@ -1823,14 +1850,14 @@ async def _preview(ctx, r: Req, t: dict) -> None:
             kw = {way[1]: BufferedInputFile(data, filename=name)}
             if t["kind"] != "round":
                 kw.update(caption=cap, parse_mode=None)
-            await getattr(ctx.bot, way[0])(chat, **kw)
+            sent.append(await getattr(ctx.bot, way[0])(chat, **kw))
         except Exception as exc:                         # Telegram bu turini qabul qilmadi — fayl bo'lib
             log.info("👁 shablon: %s bo'lmadi (%s) — fayl qilib", way[0], type(exc).__name__)
         else:
             if t["kind"] == "round" and cap:             # кружок yozuvi — CRM'dagidek, undan keyin
-                await ctx.bot.send_message(chat, cap, parse_mode=None)
+                sent.append(await ctx.bot.send_message(chat, cap, parse_mode=None))
             return
-    await ctx.bot.send_document(chat, BufferedInputFile(data, filename=name), caption=cap, parse_mode=None)
+    sent.append(await ctx.bot.send_document(chat, BufferedInputFile(data, filename=name), caption=cap, parse_mode=None))
 
 
 @on_input("xtren", "full")
