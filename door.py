@@ -343,7 +343,8 @@ class Door:
         now = int(self.clock())
         later = spec["at"] > now + 60
         st = aud["stat"]
-        skipped = {"fd": st["fd"], "new_today": st["new"], "recent": st["busy"] + st["repeated"],
+        skipped = {"fd": st["fd"], "new_today": st["new"] + st.get("fd_today", 0),
+                   "recent": st["busy"] + st["repeated"],
                    "waiting": st["waiting"], "gone": st["gone"] + st["refused"],
                    "got_before": st["got_before"] + st["done"], "cold": st["cold"] + st["warm"],
                    "period": st["window"], "missing": st["missing"], "replied": st.get("replied", 0),

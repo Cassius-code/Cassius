@@ -397,25 +397,37 @@ class CrmPusher:
             return dict(ovr["sts"])
         return self.statuses()
 
-    async def lists(self, sess, ovr: dict | None = None) -> tuple[list[dict], bool, list[dict]]:
-        """CRM ro'yxati: 🏷 statuslar belgilangan bo'lsa — har status alohida (birlashtiriladi), aks holda «Все» VA
-        har status ro'yxati birga. CRM'ning «Все» ro'yxati hamma lidni bermaydi (egasi, 2026-12-21: 🔄 Lidlar 159 ta
-        ko'rsatdi, Push esa «Все»dan 119 tasini oldi) — shuning uchun doim birlashtiriladi; so'rovlar bir vaqtda.
-        -> (chatlar, chegaraga yetdimi — CRM bir ro'yxatda 300 tagacha beradi, hamma ko'ringan lidlar — yangi lid va
-        ommaviy ko'chirish uchun)."""
+    @staticmethod
+    def _shape(every: list[dict], parts: dict, sts: list) -> tuple[list[dict], bool, list[dict], list[dict]]:
+        """«Все» — faol lidlar. Status ro'yxatlarida «Все»da yo'q chatlar ham bor — bu 🗄 arxiv (o'chirgan/bloklagan,
+        egasi arxivlagan; egasi, 2026-12-21: «bloklagan va o'chirganlar ko'p — arxiv bo'limida ko'rish mumkin», «arxivdagilarga
+        Push yuborish shart emas»). Push faqat faollarga.
+        -> (Push ro'yxati, chegaraga yetdimi, bot ko'rgan faollar, arxivdagilar)."""
+        active = {r["chat"] for r in every}
+        sel = [parts.get(v) for v in sts] if sts else list(parts.values())
+        cap_parts = any(p is not None and len(p) >= LIST_MAX for p in sel)
+        seen_all = _union(every, parts.values())
+        if len(every) < LIST_MAX:                            # «Все» to'liq — hamma faol lid shu yerda
+            rows = [r for r in _union([], sel) if r["chat"] in active] if sts else list(every)
+            return rows, cap_parts, every, [r for r in seen_all if r["chat"] not in active]
+        # «Все» 300 ga yetdi — qolgan faol lidlar faqat status ro'yxatlaridan; arxivni ajratib bo'lmaydi
+        rows = _union([], sel) if sts else seen_all
+        return rows, cap_parts or len(seen_all) == len(every), seen_all, []
+
+    async def lists(self, sess, ovr: dict | None = None,
+                    extra: bool = True) -> tuple[list[dict], bool, list[dict], list[dict]]:
+        """CRM ro'yxati: «Все» (faol lidlar); 🏷 statuslar belgilangan bo'lsa — shu statuslardagi faollar. extra —
+        arxivdagilarni sanash uchun har status ro'yxati ham olinadi (so'rovlar bir vaqtda). -> _shape."""
         sts = [st for st in self._sts(ovr) if st not in MARKS]
-        if sts:
-            every, parts = await asyncio.gather(sess.chats("all"), _status_lists(sess, sts, soft=False))
-            return _union([], parts), any(len(p) >= LIST_MAX for p in parts), every
-        opts = [v for v, _n in await sess.statuses() if v]
-        every, parts = await asyncio.gather(sess.chats("all"), _status_lists(sess, opts, soft=True))
-        rows = _union(every, parts)
-        capped = any(p is not None and len(p) >= LIST_MAX for p in parts) or \
-            (len(every) >= LIST_MAX and len(rows) == len(every))   # «Все» to'lgan, statuslar ham yangisini bermadi
-        return rows, capped, rows
+        values = sts or ([v for v, _n in await sess.statuses() if v] if extra else [])
+        every, got = await asyncio.gather(sess.chats("all"), _status_lists(sess, values, soft=not sts))
+        if not values and len(every) >= LIST_MAX:            # «Все» to'ldi — qolganlari statuslardan
+            values = [v for v, _n in await sess.statuses() if v]
+            got = await _status_lists(sess, values, soft=True)
+        return self._shape(every, dict(zip(values, got)), sts)
 
     async def fetch(self, sess) -> tuple[list[dict], bool]:
-        rows, capped, _every = await self.lists(sess)
+        rows, capped, _seen, _arch = await self.lists(sess)
         return rows, capped
 
     @staticmethod
@@ -471,34 +483,39 @@ class CrmPusher:
 
     async def rescan(self, acc_id: int, now: int | None = None) -> dict:
         """🔄 Lidlarni qayta ko'rish (egasi, 2026-12-21: «bot CRM'dagi aniq lidlar va nima bo'layotganini tushunib
-        olsin»): hamma ro'yxat qaytadan olinadi (300 dan ortig'i — statuslar bo'yicha), bot bilgan narsalar
-        yangilanadi (noto'g'ri «bugungi yangi» belgilari tozalanadi) va faqat SONLAR qaytariladi — ism, kod, yozishma
-        yo'q."""
+        olsin»; keyin: «raqamlarni solishtirib chiq — hammasi aniq, tiniq hisoblansin»): hamma ro'yxat qaytadan olinadi,
+        bot bilgan narsalar yangilanadi (noto'g'ri «bugungi yangi» belgilari tozalanadi). «Tayyor» va «o'tkazildi» —
+        ☀️ tasdiqlash kartasi bilan AYNAN bir xil hisob (bir xil ro'yxat, bir xil qoidalar), shuning uchun sonlar mos
+        keladi: faol = tayyor + o'tkazilganlar. Ism va yozishma yo'q; faqat bugungi yangi lidlarning kodi (tekshirish
+        uchun)."""
         now = int(self.clock() if now is None else now)
         today = day_start(now, self.tz)
         sess = self.hub.session(acc_id)
         opts = [(v, n) for v, n in await sess.statuses() if v]
-        every, parts, fd, wait_rows = await asyncio.gather(
-            sess.chats("all"), _status_lists(sess, [v for v, _n in opts], soft=True), self.fd_chats(sess),
-            sess.chats("waiting"))
-        by_status = [(name, len(part)) for (_v, name), part in zip(opts, parts) if part is not None]
-        rows = _union(every, parts)
-        capped = len(every) >= LIST_MAX or any(p is not None and len(p) >= LIST_MAX for p in parts)
+        sts = [st for st in self._sts(None) if st not in MARKS]
+        values = [v for v, _n in opts] + [st for st in sts if st not in {v for v, _n in opts}]
+        every, got, fd, wait_rows = await asyncio.gather(
+            sess.chats("all"), _status_lists(sess, values, soft=True), self.fd_chats(sess), sess.chats("waiting"))
+        parts = dict(zip(values, got))
+        rows, capped, seen, arch = self._shape(every, parts, sts)
+        by_status = [(name, len(parts[v])) for v, name in opts if parts.get(v) is not None]
         waiting = {r["chat"] for r in wait_rows}
-        self.note_seen(acc_id, rows, fd, now)
+        self.note_seen(acc_id, seen, fd, now)
         fixed = self.db.run("UPDATE crm_seen SET first_ts=0 WHERE acc_id=? AND first_ts>=? AND fd_ts<? AND talk_at<?",
                             (acc_id, today, today, today))
         fixed = getattr(fixed, "rowcount", 0) or 0
-        got = self.db.all("SELECT push_id, COUNT(DISTINCT chat) AS n FROM crm_push_got WHERE acc_id=? AND ts>=? "
-                          "GROUP BY push_id ORDER BY push_id", (acc_id, today))
+        got_today = self.db.all("SELECT push_id, COUNT(DISTINCT chat) AS n FROM crm_push_got WHERE acc_id=? AND ts>=? "
+                                "GROUP BY push_id ORDER BY push_id", (acc_id, today))
         cur = self.current()
-        aud = self.audience(acc_id, rows, waiting, "day", cur["id"] if cur is not None else 0, now=now, fd=fd)
-        return {"total": len(rows), "by_status": by_status, "fd": len(fd), "waiting": len(waiting),
-                "unread": sum(1 for r in rows if r["unread"] > 0), "gone": sum(1 for r in rows if r.get("gone")),
-                "new": aud["stat"]["new"], "pushed_today": self.db.scalar(
+        aud = self.audience(acc_id, rows, waiting, "day", cur["id"] if cur is not None else 0, now=now, fd=fd,
+                            moved=self.moved(seen, self._last_push(acc_id)))
+        return {"total": len(seen) + len(arch), "active": len(seen), "rows": len(rows), "sts": bool(sts),
+                "archived": sum(1 for r in arch if r["chat"] not in fd),
+                "fd_out": sum(1 for r in arch if r["chat"] in fd), "by_status": by_status,
+                "new_codes": aud["new_today"], "fd_codes": aud["fd_today"], "pushed_today": self.db.scalar(
                     "SELECT COUNT(DISTINCT chat) FROM crm_push_got WHERE acc_id=? AND ts>=?", (acc_id, today)),
-                "by_push": [(g["push_id"], g["n"]) for g in got if g["push_id"] > 0],
-                "apk_today": sum(g["n"] for g in got if g["push_id"] <= 0),
+                "by_push": [(g["push_id"], g["n"]) for g in got_today if g["push_id"] > 0],
+                "apk_today": sum(g["n"] for g in got_today if g["push_id"] <= 0),
                 "ready": aud["pool"], "push": cur["id"] if cur is not None else 0, "stat": aud["stat"],
                 "fixed": fixed, "capped": capped}
 
@@ -556,7 +573,9 @@ class CrmPusher:
         today = day_start(now, self.tz)
         stat = {"rows": len(rows), "waiting": 0, "fd": 0, "new": 0, "window": 0, "got_before": 0, "done": 0,
                 "cold": 0, "warm": 0, "repeated": 0, "busy": 0, "today": 0, "gone": 0, "refused": 0, "moved": 0,
-                "missing": 0, "replied": 0, "unpushed": 0}
+                "missing": 0, "replied": 0, "unpushed": 0, "fd_today": 0}
+        new_today: list[str] = []                            # bugun kelgan yangi lidlar (kodlari — 🔄 da tekshirish uchun)
+        fd_today: list[str] = []                             # eski lid, bugun FD'da bo'lgan (stavka)
         codes = ovr.get("codes") if ovr is not None else None
         if codes is not None:                                # 📱 aniq lidlar — faqat shular
             rows = [r for r in rows if r.get("code") and r["code"] in codes]
@@ -574,15 +593,24 @@ class CrmPusher:
             if c in moved:                                   # ommaviy ko'chirish vaqti — suhbat emas
                 stat["moved"] += 1
                 r = dict(r, at=sn[2] if sn is not None else 0)
+            # Bugun kelgan yangi lid — bot uni bugun birinchi marta ko'rgan (FD'da yoki bugun yozishib). Eski lid bugun
+            # FD'da bo'lgan bo'lsa (stavka) — u yangi lid emas, alohida sanaladi (egasi, 2026-12-21: «bugun 4 ta yangi
+            # lid keldi, bot 5 ta deyapti»). Ikkalasiga ham o'sha kuni Push yo'q.
+            # Sanoq va ro'yxat bir joyda — 🔄 Lidlar'dagi kodlar va «o'tkazildi»dagi son doim teng.
+            if c in fd:
+                stat["fd"] += 1                              # hozir FD'da (stavka) — hech narsa ketmaydi
+                continue
+            if sn is not None and sn[0] >= today and (sn[1] >= today or max(sn[2], r["at"]) >= today):
+                stat["new"] += 1
+                new_today.append(r.get("code") or "")
+                continue
+            if sn is not None and sn[1] >= today:
+                stat["fd_today"] += 1
+                fd_today.append(r.get("code") or "")
+                continue
             if codes is None and (c in waiting or r["unread"] > 0):
                 stat["waiting"] += 1                         # javob kutyapti — Push emas, javob kerak
                 continue
-            if c in fd:
-                stat["fd"] += 1                              # hali FD'da (stavka) — hech narsa ketmaydi
-                continue
-            if sn is not None and (sn[1] >= today or (sn[0] >= today and max(sn[2], r["at"]) >= today)):
-                stat["new"] += 1                             # bugun kelgan yangi lid (FD'da yoki bugun paydo bo'lib
-                continue                                     # bugun yozishgan) — o'sha kuni Push yo'q
             talk = self.talk_of(r, last)
             if noreply:                                      # 📱 bugun Push olgan va undan keyin chatda hech kim yozmagan
                 lp = last.get(c)
@@ -644,10 +672,11 @@ class CrmPusher:
                    "week" if t >= today - 6 * 86400 else "older"] += 1
             by_push[pid] = by_push.get(pid, 0) + 1
         return {"items": items, "pool": len(keep), "stat": stat, "groups": groups, "limit": n, "total": len(rows),
+                "new_today": new_today, "fd_today": fd_today,
                 "by_push": dict(sorted(by_push.items())), "chain": chain}
 
     async def _audience(self, sess, acc: int, slot: str, push_id: int, ovr: dict | None = None) -> dict:
-        (rows, capped, every), wait_rows, fd = await asyncio.gather(
+        (rows, capped, every, arch), wait_rows, fd = await asyncio.gather(
             self.lists(sess, ovr), sess.chats("waiting"), self.fd_chats(sess))     # bir vaqtda — tezroq
         waiting = {r["chat"] for r in wait_rows}
         self.note_seen(acc, every, fd)
@@ -655,6 +684,7 @@ class CrmPusher:
         aud = self.audience(acc, rows, waiting, slot, push_id, fd=fd, moved=moved, ovr=ovr)
         aud["moved_at"] = {r["chat"]: r["at"] for r in every if r["chat"] in moved}
         aud["capped"] = capped
+        aud["archived"] = sum(1 for r in arch if r["chat"] not in fd)    # 🗄 arxivda — Push ketmaydi
         if ovr is not None:                                  # 📱 karta uchun lid kodlari (faqat xotirada)
             code = {r["chat"]: r.get("code", "") for r in rows}
             aud["codes"] = [code.get(c, "") for c, _t, _p in aud["items"]]
@@ -752,7 +782,7 @@ class CrmPusher:
                     if me["stop"]:
                         break
                 if soft and idle and self.clock() - checked >= RECHECK:   # orada gaplashib qolganlar — o'tkaziladi
-                    fresh = {r["chat"]: r for r in (await self.lists(sess, ovr))[0]}   # «Все»da yo'qlari ham
+                    fresh = {r["chat"]: r for r in (await self.lists(sess, ovr, extra=False))[0]}
                     checked = self.clock()
                 now_row = fresh.get(chat)
                 if now_row is not None and now_row.get("gone"):
