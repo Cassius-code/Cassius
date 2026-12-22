@@ -514,6 +514,20 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
   ⏳ jim turgan, 🔁 takror, 🏷 statuslar, 🗓 davr — ⚙️ dagidek; ⚙️ 🔢 Soni o'zgarmaydi). «✅ qo'shildi» xabari
   chiqmaydi (chat toza) — faqat xato yoki ♻️ takror matn bo'lsa; oxirida natija (o'zi o'chadi). «📚 Faqat qo'shish —
   keyin o'zim» — avvalgidek (🌅/☀️/🌙 bilan o'zi boshlaydi). Boshqa Push ketayotgan bo'lsa — faqat ro'yxatga qo'shiladi.
+- **💤 Xayrli tun** (🌅 / ☀️ / 🌙 yonida; 🚀 da ham; egasi, 2026-12-22: «xayrli tun tilash — bugun gaplashilgan
+  lidlarga va undan keyin aloqada bo'lib turgan, issiqroqlarga»; «bunda jim turgan lid demoqchi edim»; «bugun shu oxirgi
+  besh soat ichida kelgan yangi lidga yubormaydi; o'rin bosish bo'lib kelgan lidlarga esa bemalol bo'laveradi»). Tartib
+  — oxirgi yozishmasi eng yangisidan (bugun gaplashganlar birinchi). ⏳ jim turgan vaqti — o'zining: ⚙️ → «💤 Xayrli
+  tun» (`push_night_idle`; «-» — umumiy ⏳ bilan bir xil). Yangi lid — faqat oxirgi 5 soatda RD'ga o'tgani o'tkaziladi
+  (bugun ertaroq kelgani — oladi); 🔁 o'rin bosish — oddiy liddek. FD, 🔁 Takror, 🗓 Davr, 🧊 — boshqa Push'lardagidek.
+  📱 AI ham: `"slot": "night"` (yoki morning / day / evening).
+- **🎲 Variantlar: tasodifiy / navbat bilan** (⚙️ → 🎲; har sherikniki o'zi; egasi, 2026-12-22: «10 xil Push, 100 ta
+  lidga — 1-variant 10 taga, 2-si 10 taga…; 105 desam qolgan 5 tasi random»). Navbat bilan: N ta lid / K ta variant —
+  1-variant birinchi N÷K taga, 2-si keyingi N÷K taga…, ortgan N mod K tasi — tasodifiy (`var_plan`). Tasodifiy — har
+  lidga (avvalgidek).
+- **📚 Yangi Push — hamma sherikda hozirgi Push** (egasi, 2026-12-22: «men kiritgan Push sherigimda ham hozirgi bo'lib
+  belgilansin»): ➕ / 🚀 / 📱 AI bilan qo'shilgan Push CRM'larga ko'chirilgach — har sherikning 📚 hozirgi Push'i
+  (`set_current_all`). Keyin har kim o'zinikini 📚 dan almashtirsa bo'ladi.
 - **🆕 Sherikka «Push qo'shildi»** (egasi, 2026-12-22: «Push qo'shsam — sherigimga xabar borsin, u bilmay qolyapti;
   nimaligi ko'rinsin, 🚀 Start va 👌 OK; Start'ni bossa — mendan qanday so'rasa, shunday so'rab Push qilsin»). Push
   qaysi yo'l bilan qo'shilmasin (➕, botga yuborilgan, 📱 AI), boshqa sheriklarga: media bo'lsa — avval faylning o'zi
@@ -521,12 +535,17 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
   «👌 OK». 👌 — xabar (va fayl) o'chadi. 🚀 — o'chadi va 🌅/☀️/🌙 → «Nechta lidga?» → shu Push sherikning O'Z CRM
   akkauntidan (`xps`, `xpn`). Sherikning CRM'ida hali yo'q bo'lsa — ko'chiriladi va «bir-ikki daqiqadan keyin sonni yana
   yozing». 🔒 qulf paytida — xabar kutib turadi (faylsiz).
-- **▶️ Start** (📣 da; `panel_work.py`; egasi, 2026-12-22: «ertalab turib matnni tashlab "smenani boshla" desam —
+- **▶️ Start** (◆ bosh menyuda, birinchi qator — egasi, 2026-12-22: «startni bosh menyuga!»; 📣 Push'da endi yo'q;
+  `panel_work.py`; egasi, 2026-12-22: «ertalab turib matnni tashlab "smenani boshla" desam —
   CRM'ga kirib javob kutayotganlarni yopib chiqsa; CRM'da javob berish vaqti uzog'i bilan 20 daqiqa»; «"Ishni
   boshlash" emas — "Start" tursin; matn tashlab qo'yilgan bo'lsa — shuni yuboradi, yo'q bo'lsa — so'raydi. Bor
   bo'lsa — boshlayveradi»). Javob saqlangan bo'lsa — ▶️ Start bosilishi bilan, hech narsa so'ramasdan: CRM'da smena
   boshlanadi (pauzada bo'lsa — davom etadi; CRM tugmalari bilan bir xil), keyin javob kutayotgan hamma lidga (CRM «Ждут
-  ответа» va o'qilmagani borlar) shu javob ketadi — 📱 APK ishi bilan bir xil (⏰ Rejalar'da, natija 👌). Saqlanmagan
+  ответа» va o'qilmagani borlar) — faqat ⚙️ Push sozlamalaridagi 🏷 statuslarda (belgilanmagan bo'lsa — hammasi) — shu
+  javob ketadi. **Хайрол / Клоун / Мариновка** statusidagi lidga ▶️ Start (va 📱 AI'ning «javob kutayotganlarga»
+  ishi) hech qachon yozmaydi — 🏷 da belgilangan bo'lsa ham (egasi, 2026-12-22: «xayrol statusiga ham yubora olmasin;
+  klaun va marinovkaga ham start yozmasin»). Status nomi CRM'da qanday yozilgan bo'lsa ham (kirill/lotin, «Хайроллер»)
+  taniladi; bot faqat CRM'ning status ro'yxatini oladi — xabar o'qilmaydi (`START_BAN`, `ban_chats`). Ishi — 📱 APK ishi bilan bir xil (⏰ Rejalar'da, natija 👌). Saqlanmagan
   bo'lsa — javobni so'raydi (matn, 🎲 variantlar ham, yoki 📎 CRM'dagi shablon), tanlanishi bilan boshlaydi va eslab
   qoladi. «✏️ Start javobi» — almashtirish (hozirgisi ko'rinadi, «▶️ Shu javob bilan boshlash» ham). FD'dagi va bugun
   RD'ga o'tgan yangi lidga — yo'q. Yuborish paytida qayta tekshiriladi: orada siz javob bergan lid o'tkaziladi, lekin

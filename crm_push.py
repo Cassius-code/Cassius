@@ -49,7 +49,11 @@ RECHECK = 60                   # yuborish paytida chatlar ro'yxati shuncha soniy
 PAUSE_POLL = 60                # CRM'da pauza — shuncha soniyada bir smena qayta so'raladi
 PAUSE_MAX = 4 * 3600           # pauza shundan uzoq cho'zilsa — Push to'xtaydi (sababi aytiladi)
 OWN_PUSH_GAP = 300             # CRM'dagi oxirgi xabar bizning Push'dan keyin shuncha soniya ichida — o'sha Push
-SLOTS = ("morning", "day", "evening")
+SLOTS = ("morning", "day", "evening", "night")   # 💤 night — «Xayrli tun» (egasi, 2026-12-22)
+NIGHT_NEW = 5 * 3600           # 💤 shuncha vaqt ichida RD'ga o'tgan yangi lidga yo'q; bugun ertaroq kelganiga — bo'ladi
+# ▶️ Start bu statusdagi lidlarga hech qachon yozmaydi (egasi, 2026-12-22: «xayrol statusiga ham yubora olmasin; klaun va
+# marinovkaga ham start yozmasin»). Status nomi CRM'da qanday yozilgan bo'lsa ham (kirill/lotin, katta-kichik harf) taniladi.
+START_BAN = ("хайрол", "хайрал", "xayrol", "hayrol", "xairol", "клоун", "klaun", "kloun", "clown", "маринов", "marinov")
 COLD = "__cold__"              # 🏷 «🧊 Javob bermaganlar» — Push faqat ularga (egasi, 2026-12-09)
 NOREPLY = "__noreply_today__"  # 📱 «bugun Push olib javob bermaganlar» — AI shu lidlarga yana yuborsin (egasi, 2026-12-21)
 WAITS = "__waiting__"          # 📱 «javob kutayotganlarga shu matnni yubor» (egasi, 2026-12-22: «matnni men yozaman, AI
@@ -99,7 +103,25 @@ DEAD_STOP = 20                 # shuncha chat ketma-ket rad etilsa — baribir t
 # — bular aralashmasin, mening tanlovim bilan uniki farq qilsin»). Asosiy egasi — oddiy kalitlar, sherik — «kalit:uid»
 # (birinchi marta — o'sha paytdagi umumiy qiymatdan nusxa). 📚 Push ro'yxatining o'zi — umumiy.
 OWN_KEYS = frozenset(("push_limit", "push_speed", "push_drip", "push_idle_minutes", "push_repeat_minutes", "push_days",
-                      "push_range_from", "push_range_to", "crm_chain", "crm_cold_after", "crm_statuses", "crm_push_cur"))
+                      "push_range_from", "push_range_to", "crm_chain", "crm_cold_after", "crm_statuses", "crm_push_cur",
+                      "push_night_idle", "push_var_order"))
+VAR_QUEUE = "queue"            # 🎲 variantlar navbat bilan: 100 lid / 10 variant — har biri 10 taga, ortgani tasodifiy
+
+
+def start_banned(name: str) -> bool:
+    """▶️ Start yozmaydigan status (Хайрол, Клоун, Мариновка)."""
+    low = " ".join(str(name or "").lower().split())
+    return any(b in low for b in START_BAN)
+
+
+def var_plan(n: int, k: int, rng=random) -> list[int]:
+    """🎲 navbat bilan: n ta lidga k ta variant — 1-variant birinchi n//k taga, 2-si keyingi n//k taga …; ortib qolgani
+    (n % k) tasodifiy (egasi, 2026-12-22: «10 xil Push, 100 ta lid — har biri 10 taga; 105 desam qolgan 5 tasi random»).
+    -> har lid uchun variant raqami (0 dan)."""
+    if k <= 1:
+        return [0] * n
+    b = n // k
+    return [i // b if b and i < b * k else rng.randrange(k) for i in range(n)]
 
 
 class Prefs:
@@ -206,6 +228,33 @@ class CrmPusher:
 
     def set_current(self, pid: int) -> None:
         self.prefs.set("crm_push_cur", pid)
+
+    def set_current_all(self, pid: int) -> None:
+        """Yangi Push — hamma sherikda ham hozirgi Push (egasi, 2026-12-22: «men kiritgan Push sherigimda ham hozirgi
+        bo'lib belgilansin»)."""
+        prim = self.primary()
+        self.db.set("crm_push_cur", pid)
+        for uid in self.people():
+            if uid != prim:
+                self.db.set(f"crm_push_cur:{uid}", pid)
+
+    def idle_for(self, slot: str) -> int:
+        """⏳ Jim turgan (daqiqa). 💤 Xayrli tun — o'z vaqti (⚙️ da alohida); tanlanmagan bo'lsa — umumiy ⏳."""
+        if slot == "night":
+            raw = (self.prefs.get("push_night_idle") or "").strip()
+            if raw.isdigit():
+                return int(raw)
+        return max(0, self.prefs.get_int("push_idle_minutes"))
+
+    def var_queue(self) -> bool:
+        return self.prefs.get("push_var_order") == VAR_QUEUE
+
+    async def ban_chats(self, sess) -> set:
+        """▶️ Start yozmaydigan statuslardagi chatlar (faqat CRM ro'yxatidan — xabar o'qilmaydi)."""
+        vals = [v for v, n in await sess.statuses() if v and start_banned(n)]
+        if not vals:
+            return set()
+        return {r["chat"] for part in await _status_lists(sess, vals, soft=True) if part for r in part}
 
     def create(self, title: str, kind: str, has_text: bool) -> int:
         """title bazaga yozilmaydi (egasi, 2026-12-09: «server nomini ko'rmasin») — nomi CRM'da, Push shablonining nomi."""
@@ -569,6 +618,7 @@ class CrmPusher:
         Lid kodlari berilsa — faqat shu lidlar; qat'iy qoidalar qoladi (o'chirgan/bloklagan, FD, bugungi yangi lid,
         shu raqamni olgan), qolganlari (davr, javob kutyapti, 🔁, ⏳, 🧊) — egasi aynan shu lidni aytgan."""
         now = int(self.clock() if now is None else now)
+        slot = (ovr or {}).get("slot") or slot               # 📱 AI aytgan Push turi
         slot = slot if slot in SLOTS else "day"
         fd = fd or set()
         last, hist = self._history(acc_id)
@@ -579,14 +629,16 @@ class CrmPusher:
         if ovr is not None and ovr.get("lo") is not None:
             lo, hi = ovr["lo"], ovr["hi"]
         repeat = self.repeat_minutes()
-        idle = max(0, self.prefs.get_int("push_idle_minutes"))
+        idle = self.idle_for(slot)
         cold_n, cold_mode = self.cold_after(), COLD in self._sts(ovr)
         noreply = NOREPLY in self._sts(ovr)              # 📱 bugun Push olib javob bermaganlar — faqat ular
         waits = ovr is not None and WAITS in self._sts(ovr)  # 📱 javob kutayotganlar — faqat ular
         today = day_start(now, self.tz)
+        fresh_from = now - NIGHT_NEW if slot == "night" else today   # 💤 — faqat oxirgi 5 soatda o'tgan yangi lidga yo'q
+        ban = (ovr or {}).get("ban") or set()                # ▶️ Start yozmaydigan statuslar (Хайрол, Клоун, Мариновка)
         stat = {"rows": len(rows), "waiting": 0, "fd": 0, "new": 0, "window": 0, "got_before": 0, "done": 0,
                 "cold": 0, "warm": 0, "repeated": 0, "busy": 0, "today": 0, "gone": 0, "refused": 0, "moved": 0,
-                "missing": 0, "replied": 0, "unpushed": 0, "not_waiting": 0}
+                "missing": 0, "replied": 0, "unpushed": 0, "not_waiting": 0, "banned": 0}
         new_today: list[str] = []                            # bugun RD'ga o'tgan yangi lidlar (kodlari — 🔄 da tekshirish uchun)
         covers: list[str] = []                               # 🔁 o'rin bosish lidlari (kodlari — 🔄 da tekshirish uchun)
         codes = ovr.get("codes") if ovr is not None else None
@@ -619,13 +671,16 @@ class CrmPusher:
                 continue
             # 🔁 o'rin bosish bugun kelgan bo'lsa ham yangi lid emas — Push boshqalarga qanday ketsa, unga ham shunday
             # (egasi, 2026-12-22). Bugun FD'da ko'ringan bo'lsa — baribir yangi (stavka).
-            if sn is not None and (sn[1] >= today or (sn[0] >= today and not cover)):
+            if sn is not None and (sn[1] >= fresh_from or (sn[0] >= fresh_from and not cover)):
                 stat["new"] += 1
                 new_today.append(r.get("code") or "")
                 continue
             if waits:                                        # 📱 egasi javob kutayotganlarga o'z matnini aytdi
                 if not (c in waiting or r["unread"] > 0):
                     stat["not_waiting"] += 1
+                    continue
+                if c in ban:
+                    stat["banned"] += 1                      # ▶️ Start bu statusga yozmaydi
                     continue
                 if any(p == push_id for p, _t in hist.get(c, [])):
                     stat["got_before"] += 1
@@ -706,6 +761,8 @@ class CrmPusher:
         self._log_rows(every)
         self.note_seen(acc, every, fd)
         moved = self.moved(every, self._last_push(acc))
+        if ovr is not None and WAITS in self._sts(ovr):     # ▶️ Start / 💬 javob kutayotganlar — Хайрол, Клоун,
+            ovr = dict(ovr, ban=await self.ban_chats(sess))  # Мариновка statuslariga yo'q
         aud = self.audience(acc, rows, waiting, slot, push_id, fd=fd, moved=moved, ovr=ovr)
         aud["moved_at"] = {r["chat"]: r["at"] for r in every if r["chat"] in moved}
         aud["capped"] = capped
@@ -805,7 +862,14 @@ class CrmPusher:
             live()
             drip_n, drip_m = self.pb.drip()
             lo, hi = self.pb.delays()
-            idle = max(0, self.prefs.get_int("push_idle_minutes"))
+            idle = self.idle_for((ovr or {}).get("slot") or slot)
+            # 🎲 variantlar: tasodifiy (har lidga) yoki navbat bilan (⚙️ → 🎲; har Push o'z lidlari bo'yicha)
+            pick: dict = {}
+            if self.var_queue():
+                for p_id in {pid for _c, _t, pid in items}:
+                    mine = [c for c, _t, x in items if x == p_id]
+                    k = len(texts) if texts else len(tids.get(p_id) or [])
+                    pick.update(zip(((c, p_id) for c in mine), var_plan(len(mine), k)))
             # 💬 javob kutayotganlarga javob — ular yaqinda yozgan, o'qilmagani bor: shu sabab o'tkazilmaydi; faqat orada
             # kimdir javob bergan bo'lsa (oxirgi xabar bizniki) — o'tkaziladi. Bo'lib yuborish yo'q: javob kechikmasin
             # (egasi, 2026-12-22: «javob berish vaqti uzog'i bilan 20 daqiqa»)
@@ -847,11 +911,13 @@ class CrmPusher:
                 for again in (False, True):
                     try:
                         # 🎲 har lidga tasodifiy variant; kalit — Push+chat (bitta raqam bir chatga bir marta)
+                        vi = pick.get((chat, pid))
                         if texts:
-                            await sess.send_text(chat, random.choice(texts), send_key(acc_id, chat, pid))
+                            await sess.send_text(chat, texts[vi] if vi is not None else random.choice(texts),
+                                                 send_key(acc_id, chat, pid))
                         else:
-                            await sess.send_template(chat, random.choice(tids[pid]), send_key(acc_id, chat, pid),
-                                                     texts_of[pid])
+                            await sess.send_template(chat, tids[pid][vi] if vi is not None else random.choice(tids[pid]),
+                                                     send_key(acc_id, chat, pid), texts_of[pid])
                         err = None
                     except CrmError as exc:
                         err = exc

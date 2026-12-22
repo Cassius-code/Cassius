@@ -34,7 +34,7 @@ from aiohttp import web
 from . import variants as V
 from .context import ACTOR
 from .crm import LIST_MAX, NO_PIN, SHIFT_ACTS, CrmError, seal_text, unseal_text
-from .crm_push import COLD, MARKS, NOREPLY, REPEAT_MAX, WAITS
+from .crm_push import COLD, MARKS, NOREPLY, REPEAT_MAX, SLOTS, WAITS
 from .timeutil import day_start
 
 log = logging.getLogger("door")
@@ -329,11 +329,18 @@ class Door:
             limit = min(self.cp.limit() or MAX_LIMIT, MAX_LIMIT)    # 🔢 sherikning o'z «Soni»
         spec["limit"] = len(spec["codes"]) if "codes" in spec else limit
         spec["at"] = self._at(b.get("at"))
+        slot = b.get("slot")                                 # Push turi: 🌅 / ☀️ / 🌙 / 💤 (botdagi tugmalar bilan bir xil)
+        if slot is not None:
+            if slot not in SLOTS:
+                raise Fail("bad_request", "Push turi noto'g'ri: " + " | ".join(SLOTS))
+            spec["slot"] = slot
         return spec
 
     def ovr(self, spec: dict, sts: dict | None, job_id: int = 0) -> dict:
         """crm_push uchun: ro'yxatlar, davr, soni, aniq lidlar, Push yoki matn."""
         o: dict = {"limit": spec["limit"], "job": job_id}
+        if spec.get("slot"):
+            o["slot"] = spec["slot"]
         if spec.get("codes"):
             o["codes"] = set(spec["codes"])
             o["sts"] = {}
@@ -412,7 +419,8 @@ class Door:
                    "waiting": st["waiting"], "gone": st["gone"] + st["refused"],
                    "got_before": st["got_before"] + st["done"], "cold": st["cold"] + st["warm"],
                    "period": st["window"], "missing": st["missing"], "replied": st.get("replied", 0),
-                   "not_pushed_today": st.get("unpushed", 0), "not_waiting": st.get("not_waiting", 0)}
+                   "not_pushed_today": st.get("unpushed", 0), "not_waiting": st.get("not_waiting", 0),
+                   "banned_status": st.get("banned", 0)}
         plan_id = secrets.token_urlsafe(12)
         self.plans[plan_id] = {"uid": uid, "device": device, "spec": spec, "exp": self.clock() + PLAN_TTL}
         lines = self.card_lines(spec, len(aud["items"]), aud["pool"], skipped, later)
@@ -492,7 +500,8 @@ class Door:
                                                         ("cold", "🧊"), ("period", "davrdan tashqari"),
                                                         ("replied", "Push'dan keyin yozishgan"),
                                                         ("not_pushed_today", "bugun Push olmagan"),
-                                                        ("not_waiting", "javob kutmayapti"))
+                                                        ("not_waiting", "javob kutmayapti"),
+                                                        ("banned_status", "Хайрол/Клоун/Мариновка"))
               if skipped.get(k)]
         if sk:
             lines.append("O'tkaziladi: " + " · ".join(sk))
@@ -514,7 +523,7 @@ class Door:
             return self._apply_now(uid, spec)
         now = int(self.clock())
         body = {k: spec[k] for k in ("action", "push_id", "text", "codes", "lists", "sts", "period", "limit", "at",
-                                     "op", "minutes", "tpl") if k in spec}
+                                     "op", "minutes", "tpl", "slot") if k in spec}
         job_id = int(self.db.run(
             "INSERT INTO door_jobs(uid, device, action, push_id, spec, at_ts, created_ts) VALUES(?,?,?,?,?,?,?)",
             (uid, device, spec["action"], spec.get("push_id", 0), seal_text(json.dumps(body, ensure_ascii=False)),
@@ -985,6 +994,8 @@ class Door:
 
     def caps(self) -> dict:
         """AI uchun to'liq ro'yxat: bot nima qila oladi va qanday so'raladi (egasi: «"botda yo'q ekan" demasin»)."""
+        slot = ("morning (🌅 bugun gaplashmaganlarga) | day (☀️) | evening (🌙) | night (💤 xayrli tun: bugun "
+                "gaplashganlardan boshlab; oxirgi 5 soatda kelgan yangi lidga yo'q) — bo'lmasa ☀️")
         who = {"codes": "[\"4821\", ...] — aniq lidlar", "lists": "[\"all\" | \"cold\" | \"noreply_today\" | "
                "\"waiting\" | \"status:N\"]", "period": "today | yesterday | week | older | all"}
         return {
@@ -1006,9 +1017,10 @@ class Door:
                     "POST /do": "lidga yubormaydigan ish — /plan bilan bir xil so'rov, darhol bajariladi",
                     "DELETE /jobs/{id}": "rejani bekor qilish / ketayotganini to'xtatish"},
             "plan": {
-                "push": {"push_no": "№", "who": who, "limit": "soni", "at": "ISO vaqt (bo'lmasa — hozir)"},
-                "text": {"text": "egasining matni", "who": who, "limit": "soni", "at": "ISO vaqt"},
-                "template": {"template_id": "/templates'dan", "who": who, "limit": "soni", "at": "ISO vaqt"},
+                "push": {"push_no": "№", "who": who, "limit": "soni", "at": "ISO vaqt (bo'lmasa — hozir)", "slot": slot},
+                "text": {"text": "egasining matni", "who": who, "limit": "soni", "at": "ISO vaqt", "slot": slot},
+                "template": {"template_id": "/templates'dan", "who": who, "limit": "soni", "at": "ISO vaqt",
+                             "slot": slot},
                 "shift": {"op": "pause | resume | start | end", "minutes": "faqat pause: N daqiqadan keyin o'zi davom",
                           "at": "ISO vaqt"},
                 "settings": {"set": {k: SET_UZ[k] for k in SET_UZ}, "values": {

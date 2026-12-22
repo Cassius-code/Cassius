@@ -18,7 +18,7 @@ from . import people as P
 from . import variants as V
 from . import ui
 from .crm import BIN_MAX, LIST_MAX, NO_PIN, PUSH_FOLDER, CrmError, NoChats, catalog_sections
-from .crm_push import COLD, MARKS, NOREPLY, REPEAT_MAX
+from .crm_push import COLD, MARKS, NOREPLY, REPEAT_MAX, VAR_QUEUE
 from .timeutil import parse_date, parse_minutes, parse_number
 from .ui import Req, card, h, kb, nav, on_input, screen, title
 
@@ -33,11 +33,11 @@ KIND_UZ = {"voice": "🎤 ovozli", "round": "⭕ кружок", "video": "🎬 v
            "text": "✏️ matn"}
 KIND_RU = {"voice": "🎤 голосовое", "round": "⭕ кружок", "video": "🎬 видео", "photo": "🖼 фото", "file": "📄 файл",
            "text": "✏️ текст"}
-SLOT_ICON = {"morning": "🌅", "day": "☀️", "evening": "🌙"}
+SLOT_ICON = {"morning": "🌅", "day": "☀️", "evening": "🌙", "night": "💤"}
 SLOT_NAME = {"morning": ("🌅 Ertalabki push", "🌅 Утренний пуш"), "day": ("☀️ Kunduzgi push", "☀️ Дневной пуш"),
-             "evening": ("🌙 Kechki push", "🌙 Вечерний пуш")}
+             "evening": ("🌙 Kechki push", "🌙 Вечерний пуш"), "night": ("💤 Xayrli tun", "💤 Спокойной ночи")}
 SLOT_GO = {"morning": ("🌅 Ertalabkiga o'tish", "🌅 На утренний"), "day": ("☀️ Kunduzgiga o'tish", "☀️ На дневной"),
-           "evening": ("🌙 Kechkiga o'tish", "🌙 На вечерний")}
+           "evening": ("🌙 Kechkiga o'tish", "🌙 На вечерний"), "night": ("💤 Xayrli tunga o'tish", "💤 На «Спокойной ночи»")}
 SPEED_UZ = {"fast": "tez 1–2 s", "normal": "oddiy 2–3 s", "slow": "ehtiyot 3–5 s"}
 SPEED_RU = {"fast": "быстро 1–2 с", "normal": "обычно 2–3 с", "slow": "осторожно 3–5 с"}
 DRIPS = (("", "Hammasi birdan", "Всё сразу"), ("5/5", "5 daqiqada 5 ta", "5 шт. за 5 мин"),
@@ -406,11 +406,8 @@ async def home(ctx, r: Req):
     rows = []
     if cp.running:
         rows.append([(r.L("⏹ To'xtatish", "⏹ Остановить"), "xx")])
-    else:
-        from .panel_work import start_row                  # ▶️ Start (javob saqlangan bo'lsa — ✏️ ham)
-        rows.append(start_row(ctx, r))
-        rows.append([(r.L("🌅 Ertalabki", "🌅 Утренний"), "xs:morning"), (r.L("☀️ Kunduzgi", "☀️ Дневной"), "xs:day"),
-                     (r.L("🌙 Kechki", "🌙 Вечерний"), "xs:evening")])
+    else:                                                  # ▶️ Start — bosh menyuda (egasi, 2026-12-22)
+        rows += _slot_rows(r, "xs")
     rows += ui.grid([(r.L("➕ Yangi Push", "➕ Новый Пуш"), "xn"), (r.L("📚 Push'lar", "📚 Пуши"), "xl"),
                      (r.L("🏷 Statuslar", "🏷 Статусы"), "xst"), (r.L("🧾 Natija", "🧾 Результат"), "xh"),
                      (r.L("🔄 Lidlar", "🔄 Лиды"), "xv"), (r.L("⚙️ Push sozlamalari", "⚙️ Настройки Пуша"), "xo")])
@@ -451,8 +448,11 @@ def _run_line(ctx, r: Req, row) -> str:
 
 # ───────────────────────── ▶️ yuborish: avval kimga ketishi ko'rsatiladi (eski Push'dagidek), keyin ✅ Boshlash
 def _rule(ctx, r: Req, slot: str) -> str:
-    idle = ctx.crm_pusher.prefs.get_int("push_idle_minutes")
-    parts = [r.L("Bugun gaplashmaganlarga.", "Тем, с кем сегодня не общались.") if slot == "morning" else "",
+    idle = ctx.crm_pusher.idle_for(slot)
+    parts = [r.L("Bugun gaplashmaganlarga.", "Тем, с кем сегодня не общались.") if slot == "morning" else
+             r.L("Bugun gaplashganlardan boshlab — aloqada bo'lganlarga. Oxirgi 5 soatda kelgan yangi lidga yuborilmaydi.",
+                 "Начиная с тех, с кем общались сегодня, — тем, кто на связи. Новым лидам за последние 5 часов — нет.")
+             if slot == "night" else "",
              r.L("Tartib: oxirgi yozishmasi eng yangisidan eskisiga.", "Порядок: от самой свежей переписки к старым."),
              r.L(f"Oxirgi {idle} daqiqada gaplashganlarga (lid yoki xodim yozgan) yuborilmaydi — yuborish paytida ham "
                  "tekshiriladi.", f"Тем, с кем общались за последние {idle} мин (писал лид или сотрудник), не "
@@ -746,6 +746,10 @@ SET_ASK = {
                           "<code>60</code> yoki <code>2 soat</code>.",
                           "Сколько минут после переписки (писал лид или сотрудник) не слать Пуш? Например "
                           "<code>60</code> или <code>2ч</code>."),
+    "push_night_idle": ("💤 Xayrli tun: necha daqiqa jim turgan lidga yuborsin? Masalan <code>30</code> yoki "
+                        "<code>1 soat</code>. <code>-</code> — umumiy ⏳ Jim turgan bilan bir xil.",
+                        "💤 «Спокойной ночи»: сколько минут лид должен молчать? Например <code>30</code> или "
+                        "<code>1ч</code>. <code>-</code> — как общий ⏳ Молчит."),
     "push_repeat_minutes": ("🔁 Bir lidga Push'lar orasida kamida qancha vaqt o'tsin? Masalan <code>60</code>, "
                             "<code>2 soat</code> yoki <code>0</code> — cheklovsiz (bir kunda bir necha Push ham ketadi). "
                             "Bitta Push raqami bir lidga baribir bir marta ketadi.",
@@ -771,6 +775,9 @@ async def settings(ctx, r: Req):
     elif a and a[0] == "chain":
         db.set("crm_chain", "0" if ctx.crm_pusher.chain_on() else "1")
         ui.view(r, "xo")
+    elif a and a[0] == "var":                      # 🎲 variantlar: tasodifiy ↔ navbat bilan (egasi, 2026-12-22)
+        db.set("push_var_order", "" if ctx.crm_pusher.var_queue() else VAR_QUEUE)
+        ui.view(r, "xo")
     elif a and a[0] == "tidy":                     # 🗄 hamma sheriklar uchun bitta (fondagi ish)
         ctx.db.set("crm_tidy_off", "0" if ctx.db.flag("crm_tidy_off") else "1")
         ui.view(r, "xo")
@@ -785,6 +792,7 @@ async def settings(ctx, r: Req):
              f"⏱ {r.L('Bo‘lib yuborish', 'Частями')} — {_drip_text(ctx, r)}",
              f"⏳ {r.L('Jim turgan', 'Молчит')} — {db.get_int('push_idle_minutes')} {mins} "
              f"<i>({r.L('shu vaqt ichida gaplashganlarga yuborilmaydi', 'кто общался за это время — не шлём')})</i>",
+             f"💤 {r.L('Xayrli tun jim turgan', 'Спок. ночи: молчит')} — {_night_text(ctx, r)}",
              f"🔁 {r.L('Takror', 'Повтор')} — {_repeat_text(r, ctx.crm_pusher.repeat_minutes())} "
              f"<i>({r.L('bir lidga Push‘lar orasida', 'между Пушами одному лиду')})</i>",
              f"🗓 {r.L('Davr', 'Период')} — {_period_text(ctx, r)} "
@@ -793,6 +801,10 @@ async def settings(ctx, r: Req):
                                                       "✅ вкл (каждый лид получает следующий Пуш)")
                                                 if ctx.crm_pusher.chain_on() else
                                                 r.L("o'chiq (hammaga 📚 hozirgi Push)", "выкл (всем 📚 текущий Пуш)")),
+             f"🎲 {r.L('Variantlar', 'Варианты')} — " + (
+                 r.L("navbat bilan (10 xil, 100 lid — har biri 10 taga; ortgani tasodifiy)",
+                     "по очереди (10 вариантов, 100 лидов — каждому по 10; остаток случайно)")
+                 if ctx.crm_pusher.var_queue() else r.L("tasodifiy (har lidga)", "случайно (каждому лиду)")),
              f"🧊 {r.L('Javobsiz', 'Без ответа')} — {ctx.crm_pusher.cold_after()} "
              f"<i>({r.L('shuncha Push‘ga javob bermaganga oddiy Push ketmaydi', 'столько Пушей без ответа — обычный Пуш не шлём')})</i>",
              f"🗄 {r.L('Avto-arxiv', 'Авто-архив')} — " + (r.L("o'chiq", "выкл") if ctx.db.flag("crm_tidy_off") else
@@ -803,10 +815,20 @@ async def settings(ctx, r: Req):
                  "<i>Лиду в FD и новому за сегодня Пуш не уходит (во время ставки ничего не уйдёт).</i>")]
     btn = [(f"🔢 {r.L('Soni', 'Количество')}", "xo:push_limit"), (f"⚡ {r.L('Tezlik', 'Скорость')}", "xo:speed"),
            (f"⏱ {r.L('Bo‘lib', 'Частями')}", "xod"), (f"⏳ {r.L('Jim turgan', 'Молчит')}", "xo:push_idle_minutes"),
+           (f"💤 {r.L('Xayrli tun', 'Спок. ночи')}", "xo:push_night_idle"),
            (f"🔁 {r.L('Takror', 'Повтор')}", "xo:push_repeat_minutes"), (f"🗓 {r.L('Davr', 'Период')}", "xop"),
-           (f"⛓ {r.L('Zanjir', 'Цепочка')}", "xo:chain"), (f"🧊 {r.L('Javobsiz', 'Без ответа')}", "xo:crm_cold_after"),
+           (f"⛓ {r.L('Zanjir', 'Цепочка')}", "xo:chain"), (f"🎲 {r.L('Variantlar', 'Варианты')}", "xo:var"), (f"🧊 {r.L('Javobsiz', 'Без ответа')}", "xo:crm_cold_after"),
            (f"🗄 {r.L('Avto-arxiv', 'Авто-архив')}", "xo:tidy")]
     return ui.join(title("⚙️", r.L("PUSH SOZLAMALARI", "НАСТРОЙКИ ПУША")), "", card(lines)), kb(*ui.grid(btn), nav(r, "u"))
+
+
+def _night_text(ctx, r: Req) -> str:
+    raw = (ctx.crm_pusher.prefs.get("push_night_idle") or "").strip()
+    mins = r.L("daq", "мин")
+    if raw.isdigit():
+        return f"{int(raw)} {mins}"
+    return r.L(f"umumiy ⏳ bilan bir xil ({ctx.crm_pusher.idle_for('day')} {mins})",
+               f"как общий ⏳ ({ctx.crm_pusher.idle_for('day')} {mins})")
 
 
 @on_input("xset", "full")
@@ -817,7 +839,9 @@ async def setting_in(ctx, r: Req, key: str):
         if v is None or not 0 <= v <= 5000:
             return r.L("⚠️ 0 dan 5000 gacha son yozing", "⚠️ Напишите число от 0 до 5000")
         db.set(key, str(int(v)))
-    elif key in ("push_idle_minutes", "push_repeat_minutes"):
+    elif key == "push_night_idle" and text in ("-", "—", "–"):
+        db.set(key, "")
+    elif key in ("push_idle_minutes", "push_repeat_minutes", "push_night_idle"):
         try:
             v = parse_minutes(text)
         except ValueError:
@@ -1474,8 +1498,10 @@ KIND_WORD = {"video": ("🎬 video", "🎬 видео"), "round": ("⭕ krujok",
              "photo": ("🖼 rasm", "🖼 фото"), "file": ("📄 fayl", "📄 файл"), "text": ("✏️ matn", "✏️ текст")}
 SEND_AS = {"voice": ("send_voice", "voice"), "round": ("send_video_note", "video_note"), "video": ("send_video", "video"),
            "photo": ("send_photo", "photo"), "file": ("send_document", "document")}
-SLOT_HINT = ("🌅 — bugun gaplashmaganlarga · ☀️ / 🌙 — oxirgi yozishmasi eng yangisidan",
-             "🌅 — кто сегодня не общался · ☀️ / 🌙 — от самой свежей переписки")
+SLOT_HINT = ("🌅 — bugun gaplashmaganlarga · ☀️ / 🌙 — oxirgi yozishmasi eng yangisidan · 💤 — xayrli tun: bugun "
+             "gaplashganlardan boshlab",
+             "🌅 — кто сегодня не общался · ☀️ / 🌙 — от самой свежей переписки · 💤 — спокойной ночи: начиная с "
+             "сегодняшних")
 
 
 def _what_lines(r: Req, kind: str, text: str) -> list[str]:
@@ -1493,8 +1519,8 @@ def _what_lines(r: Req, kind: str, text: str) -> list[str]:
 
 
 def _slot_rows(r: Req, base: str) -> list:
-    return [[(r.L("🌅 Ertalabki", "🌅 Утренний"), f"{base}:morning"), (r.L("☀️ Kunduzgi", "☀️ Дневной"), f"{base}:day"),
-             (r.L("🌙 Kechki", "🌙 Вечерний"), f"{base}:evening")]]
+    return [[(r.L("🌅 Ertalabki", "🌅 Утренний"), f"{base}:morning"), (r.L("☀️ Kunduzgi", "☀️ Дневной"), f"{base}:day")],
+            [(r.L("🌙 Kechki", "🌙 Вечерний"), f"{base}:evening"), (r.L("💤 Xayrli tun", "💤 Спокойной ночи"), f"{base}:night")]]
 
 
 def _ask_slot(r: Req, p: dict):
@@ -1793,6 +1819,7 @@ def start_push(ctx, uid: int, chat: int, lang: str, p: dict, raw: str = "", done
                        "⚠️ " + L("🔁 Ikkinchi CRM'ga ko'chmadi: ", "🔁 Во вторую CRM не скопирован: ")
                        + bad[0].removeprefix("⚠️ ") + L(" — bot keyinroq o'zi qayta uradi.", " — бот повторит позже сам."))
             keep = max(keep, KEEP_NOTE if bad else keep)
+        cp.set_current_all(pid)                            # sherikda ham hozirgi Push (egasi, 2026-12-22)
         try:                                               # sheriklar bilsin (egasi, 2026-12-22: «u bilmay qolyapti»)
             await notify_partners(ctx, uid, pid, p, name)
         except Exception:

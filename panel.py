@@ -162,6 +162,9 @@ async def main_menu(ctx, r: Req):
                (r.L("⏱ Avto-dojim", "⏱ Авто-дожим"), "xd"),
                (r.L("⚙️ Sozlamalar", "⚙️ Настройки"), "s")] if r.can("full") else []
     rows = grid(buttons)
+    if r.can("full") and getattr(ctx, "crm_pusher", None) is not None:
+        from .panel_work import start_row                  # ▶️ Start — bosh menyuda (egasi, 2026-12-22: «bosh menyuga!»)
+        rows.insert(0, start_row(ctx, r))
     lang_btn = (r.L("🌐 Русский язык", "🌐 O'zbek tili"), r.L("lang:ru", "lang:uz"))
     rows.append([lang_btn, (r.L("🔒 Qulflash", "🔒 Заблокировать"), "lk")] if r.owner else [lang_btn])
     return ui.join(head, "", card(body), card(dojim)), kb(*rows)

@@ -17,8 +17,9 @@ import logging
 from . import ui
 from . import variants as V
 from .crm import NO_PIN, CrmError, seal_text, unseal_text
+from .crm_push import MARKS
 from .door import MAX_LIMIT, Fail
-from .panel_crm import (CRM_FIX, KIND_ICON, PREVIEW_WAIT, TPL_PAGE, _acc_name, _crm_err, _ready, all_sections, home,
+from .panel_crm import (CRM_FIX, KIND_ICON, PREVIEW_WAIT, TPL_PAGE, _acc_name, _crm_err, _ready, all_sections,
                         pin_asker, sec_label)
 from .ui import Req, card, h, kb, nav, on_input, screen, title
 
@@ -100,7 +101,7 @@ async def work(ctx, r: Req):
     err = _ready(ctx, r)
     if err:
         return err
-    ui.ask(r, "xwt", "u")
+    ui.ask(r, "xwt", "m")
     lines = [r.L("▶️ Start bosilsa:", "По ▶️ Старт:"),
              r.L("1) CRM'da smena boshlanadi (pauzada bo'lsangiz — davom etadi);",
                  "1) в CRM начнётся смена (если на паузе — продолжится);"),
@@ -119,7 +120,7 @@ async def work(ctx, r: Req):
         lines += ["", r.L("Hozirgi javob:", "Сейчас ответ:") + " " + _what(r, w)]
         rows.append([(r.L("▶️ Shu javob bilan boshlash", "▶️ Начать с этим ответом"), "xw:now")])
     rows.append([(r.L("📎 Shablon tanlash", "📎 Выбрать шаблон"), "xw:p")])
-    rows.append([(r.L("✖️ Bekor qilish", "✖️ Отмена"), "u")])
+    rows.append([(r.L("✖️ Bekor qilish", "✖️ Отмена"), "m")])
     return ui.join(_head(r), "", card(lines)), kb(*rows)
 
 
@@ -155,8 +156,11 @@ def _what(r: Req, w: dict) -> str:
                                                          f" · 🎲 {n} вариантов — каждому случайный") if n > 1 else "")
 
 
-def _body(w: dict) -> dict:
-    who = {"lists": ["waiting"]}
+def _body(ctx, w: dict) -> dict:
+    """Javob kutayotganlar — faqat ⚙️ Push sozlamalaridagi 🏷 statuslarda (belgilanmagan bo'lsa — hammasi); Хайрол,
+    Клоун, Мариновка statusiga hech qachon (egasi, 2026-12-22)."""
+    sts = [v for v in ctx.crm_pusher.statuses() if v not in MARKS]
+    who = {"lists": ["waiting"] + [f"status:{v}" for v in sts]}
     if "tpl" in w:
         return {"action": "template", "template_id": w["tpl"]["id"], "who": who, "limit": MAX_LIMIT}
     return {"action": "text", "text": w["text"], "who": who, "limit": MAX_LIMIT}     # hammasiga
@@ -175,7 +179,7 @@ async def _card(ctx, r: Req):
     try:
         state = await asyncio.wait_for(ctx.crm.session(acc).shift(), PREVIEW_WAIT)
         if state == "on":                                  # smena ochiq — CRM ro'yxatni beradi
-            plan = await asyncio.wait_for(ctx.door.plan(r.uid, "bot", _body(w)), PREVIEW_WAIT)
+            plan = await asyncio.wait_for(ctx.door.plan(r.uid, "bot", _body(ctx, w)), PREVIEW_WAIT)
             count = plan["card"]["count"]
             ctx.door.plans.pop(plan["plan_id"], None)
     except Exception as exc:                               # noqa: BLE001 — karta baribir ko'rsatiladi
@@ -195,7 +199,7 @@ async def _card(ctx, r: Req):
                       "<i>Итог — коротким сообщением (👌 — удалить).</i>")]
     return ui.join(_head(r), "", card(lines)), kb(
         [(r.L("✅ Boshlash", "✅ Начать"), "xw:go")],
-        [(r.L("✏️ Boshqa javob", "✏️ Другой ответ"), "xw"), (r.L("✖️ Bekor qilish", "✖️ Отмена"), "u")])
+        [(r.L("✏️ Boshqa javob", "✏️ Другой ответ"), "xw"), (r.L("✖️ Bekor qilish", "✖️ Отмена"), "m")])
 
 
 async def _go(ctx, r: Req):
@@ -225,15 +229,15 @@ async def _go(ctx, r: Req):
     if fail is not None:
         PEND[r.uid] = w
         return ui.join(_head(r), "", card([f"⚠️ {fail}", r.L(*CRM_FIX)])), kb(
-            [(r.L("🔄 Qayta urinish", "🔄 Ещё раз"), "xw:go")], nav(r, "u"))
+            [(r.L("🔄 Qayta urinish", "🔄 Ещё раз"), "xw:go")], nav(r, "m"))
     try:
-        plan = await asyncio.wait_for(ctx.door.plan(r.uid, "bot", _body(w)), SHIFT_WAIT)
+        plan = await asyncio.wait_for(ctx.door.plan(r.uid, "bot", _body(ctx, w)), SHIFT_WAIT)
     except Fail as exc:
         return ui.join(_head(r), "", card([r.L("▶️ Smena boshlandi.", "▶️ Смена начата."), f"⚠️ {h(exc.message)}"])), \
-            kb([(r.L("🔄 Qayta urinish", "🔄 Ещё раз"), "xw")], nav(r, "u"))
+            kb([(r.L("🔄 Qayta urinish", "🔄 Ещё раз"), "xw")], nav(r, "m"))
     except (CrmError, asyncio.TimeoutError) as exc:
         return ui.join(_head(r), "", card([r.L("▶️ Smena boshlandi.", "▶️ Смена начата."), f"⚠️ {_crm_err(r, exc)}"])), \
-            kb([(r.L("🔄 Qayta urinish", "🔄 Ещё раз"), "xw")], nav(r, "u"))
+            kb([(r.L("🔄 Qayta urinish", "🔄 Ещё раз"), "xw")], nav(r, "m"))
     n = plan["card"]["count"]
     if n:
         ctx.door.confirm(r.uid, "bot", plan["plan_id"])
@@ -242,9 +246,10 @@ async def _go(ctx, r: Req):
         ctx.door.plans.pop(plan["plan_id"], None)
         msg = r.L("▶️ Smena boshlandi · 💬 hozir javob kutayotgan lid yo'q", "▶️ Смена начата · 💬 сейчас никто не ждёт ответа")
     await ui.toast(ctx.bot, r.chat_id, msg)
-    ui.view(r, "u")
+    from .panel import main_menu                           # ▶️ Start — bosh menyuda (egasi, 2026-12-22)
+    ui.view(r, "m")
     r.args = []
-    return await home(ctx, r)
+    return await main_menu(ctx, r)
 
 
 # ───────────────────────── 📎 shablon (CRM'dagi hamma shablon — ⏱ Avto-dojim'dagi kabi bo'limlar)
