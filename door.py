@@ -64,8 +64,12 @@ SHIFT_NOW_UZ = {"on": "▶️ ishda", "paused": "⏸ pauzada", "off": "⏹ smena
 PAUSE_MAX_MIN = 12 * 60            # «N daqiqaga pauza» — eng ko'pi
 # 📱 AI uchun to'liq imkoniyat (egasi, 2026-12-22: «AI'ga ish buyursam "botda yo'q ekan" demasin; lekin mening
 # ekranimda katta menyu bo'lib tugmalar terilib turmasin»). Hammasi faqat shu eshikda; o'zgartiradigan har ish — bitta ✅.
-ACTIONS += ("template", "settings", "push_new", "push_current", "push_archive", "dojim")
-INSTANT = ("settings", "push_new", "push_current", "push_archive", "dojim")   # ✅ bosilganda darhol, chatga xabarsiz
+ACTIONS += ("template", "settings", "push_new", "push_current", "push_archive", "push_restore", "dojim")
+INSTANT = ("settings", "push_new", "push_current", "push_archive", "push_restore", "dojim")   # darhol, chatga xabarsiz
+# Lidga hech narsa yubormaydigan ishlar — POST /do: so'ramasdan darhol, «undo» bilan (egasi, 2026-12-22: «AI'ga shunchaki
+# yozib aytaman, u qiladi»). Lidlarga yuborish (push, text, template) — doim egasining «ha»si bilan (/plan → /confirm).
+DIRECT = INSTANT + ("shift",)
+SHIFT_UNDO = {"pause": "resume", "resume": "pause", "start": "end", "end": "start"}
 SPEED_UZ = {"slow": "🐢 sekin", "normal": "🚶 o'rtacha", "fast": "🏃 tez"}
 DRIP_UZ = {"": "hammasi birdan", "5/5": "5 daqiqada 5 ta", "7/10": "10 daqiqada 7 ta", "8/10": "10 daqiqada 8 ta"}
 PERIOD_DAYS = (0, 7, 14, 30, 60)   # 0 — hamma davr
@@ -109,6 +113,7 @@ class Door:
         self.active: dict[int, int] = {}                       # akkaunt -> hozir bajarilayotgan ish
         self.locks: dict[int, asyncio.Lock] = {}
         self.tasks: dict[int, asyncio.Task] = {}               # ish -> vazifa
+        self.quiet: set[int] = set()                           # /do bilan hozir bajarilgan ishlar — chatga xabarsiz
         self.wake = asyncio.Event()
 
     @property
@@ -633,6 +638,14 @@ class Door:
             spec["text"] = text
         elif action in ("push_current", "push_archive"):
             spec["push_id"] = self._push_of(b)["id"]
+        elif action == "push_restore":
+            try:
+                p = self.cp.get(int(b.get("push_no")))
+            except (TypeError, ValueError):
+                p = None
+            if p is None or not p["archived"]:
+                raise Fail("bad_push", "Bu Push ro'yxatdan olinmagan yoki yo'q")
+            spec["push_id"] = p["id"]
         elif action == "dojim":
             try:
                 rid = int(b.get("rule_id"))
@@ -773,6 +786,8 @@ class Door:
                 lines.append("⚠️ ⛓ Zanjir yoqilgan — har lid navbatdagisini oladi; hozirgi Push zanjir o'chsa ishlaydi")
         elif a == "push_archive":
             lines.append(f"🗄 №{spec['push_id']} ro'yxatdan olinadi (CRM'dagi shabloni qoladi, olganlar soni saqlanadi)")
+        elif a == "push_restore":
+            lines.append(f"📚 №{spec['push_id']} ro'yxatga qaytadi")
         elif a == "dojim":
             row = self.db.one("SELECT trig, off FROM dojim_rules WHERE id=?", (spec["rule_id"],))
             trig = (row["trig"] or "").split("\n")[0][:60] if row is not None else ""
@@ -822,12 +837,63 @@ class Door:
         elif a == "push_archive":
             cp.archive(spec["push_id"])
             res["push_no"] = spec["push_id"]
+        elif a == "push_restore":
+            self.db.run("UPDATE crm_pushes SET archived=0 WHERE id=?", (spec["push_id"],))
+            res["push_no"] = spec["push_id"]
         elif a == "dojim":
             self.db.run("UPDATE dojim_rules SET off=? WHERE id=? AND acc_id=?",
                         (0 if spec["on"] else 1, spec["rule_id"], cp.account(uid)))
             res["rule_id"], res["on"] = spec["rule_id"], spec["on"]
         log.info("📱 AI: %s bajarildi", a)
         return {"job_id": None, "status": "done", "result": res}
+
+    async def do(self, uid: int, device: str, b: dict) -> dict:
+        """Lidga hech narsa yubormaydigan ish — so'ramasdan darhol. -> natija, nima qilingani («lines») va «undo» —
+        orqaga qaytarish uchun xuddi shu /do ga yuboriladigan so'rov (yoki {"cancel_job": id})."""
+        if not isinstance(b, dict) or b.get("action") not in DIRECT:
+            raise Fail("need_confirm", "Bu ish lidlarga xabar yuboradi — avval egasidan «ha» so'rang (/plan → /confirm)",
+                       409)
+        a, cp = b["action"], self.cp
+        before = self.settings_now() if a == "settings" else None
+        cur = cp.current()
+        plan = await self.plan(uid, device, b)
+        spec = self.plans[plan["plan_id"]]["spec"]
+        res = self.confirm(uid, device, plan["plan_id"])
+        if a == "shift" and res.get("status") == "running":   # hozir — natija shu javobda (chatga xabar yo'q)
+            jid = int(res["job_id"])
+            self.quiet.add(jid)
+            await self.execute(jid)
+            job = self.db.one("SELECT status, note FROM door_jobs WHERE id=?", (jid,))
+            res = {**res, "status": job["status"], "note": job["note"]}
+            if job["status"] != "done":
+                return {**res, "lines": plan["card"]["lines"], "undo": None}
+        undo = None
+        if a == "settings":
+            back = {}
+            for k in spec["set"]:
+                if k == "statuses":
+                    back[k] = [x["key"] for x in before["statuses"]] or ["all"]
+                elif k == "range":
+                    back["period_days"] = before["period_days"] if before["period_days"] in PERIOD_DAYS else 0
+                    if before["range"]:
+                        back.pop("period_days")
+                        back["range"] = before["range"]
+                else:
+                    back[k] = before[k]
+            undo = {"action": "settings", "set": back}
+        elif a == "shift":
+            undo = ({"cancel_job": res["job_id"]} if res.get("status") == "scheduled" else
+                    {"action": "shift", "op": SHIFT_UNDO[spec["op"]]})
+        elif a == "push_current" and cur is not None and cur["id"] != spec["push_id"]:
+            undo = {"action": "push_current", "push_no": cur["id"]}
+        elif a in ("push_archive", "push_new"):
+            undo = {"action": "push_restore" if a == "push_archive" else "push_archive",
+                    "push_no": res["result"]["push_no"]}
+        elif a == "push_restore":
+            undo = {"action": "push_archive", "push_no": spec["push_id"]}
+        elif a == "dojim":
+            undo = {"action": "dojim", "rule_id": spec["rule_id"], "on": not spec["on"]}
+        return {**res, "lines": plan["card"]["lines"], "undo": undo}
 
     async def state(self, uid: int) -> dict:
         """Hozir nima bo'lyapti: smena, ketayotgan Push, hozirgi Push, sozlamalar, 🩺, ⏱ qoidalar, ⏰ rejalar.
@@ -924,7 +990,11 @@ class Door:
         return {
             "rules": ["Bot lid yozishmalarini hech qachon o'qimaydi — faqat kodlar, statuslar, vaqtlar va sonlar",
                       "Matnni egasi yozadi — bot uni o'zgartirmasdan yuboradi ({a|b}, «---», «1) 2)» — variantlar)",
-                      "O'zgartiradigan har ish: POST /plan → egasiga karta → bitta ✅ → POST /confirm",
+                      "Egasi oddiy so'z bilan aytadi — hech narsa to'ldirmaydi",
+                      "Lidga xabar yubormaydigan ish (" + ", ".join(DIRECT) + ") — POST /do: darhol, javobda «undo» "
+                      "(«↩️ Qaytarish» — o'sha so'rovni /do ga; {\"cancel_job\": id} — DELETE /jobs/{id})",
+                      "Lidlarga yuborish (push, text, template) — POST /plan, egasiga qisqa so'rang (nechta lidga, "
+                      "nima, qachon), «ha» desa — POST /confirm",
                       "FD'dagi lidga va bugun RD'ga o'tgan yangi lidga hech narsa ketmaydi (stavka)",
                       "CRM'da pauza bo'lsa Push kutadi; smena buyrug'i bilan davom ettirsa bo'ladi"],
             "read": {"GET /me": "kim, CRM ulanganmi, soni", "GET /state": "smena, ketayotgan Push, sozlamalar, 🩺, ⏱ "
@@ -932,6 +1002,7 @@ class Door:
                      "📎 CRM'dagi hamma shablon (template_id)", "GET /leads": "🔄 lidlar hisobi (sonlar va kodlar)",
                      "GET /jobs": "⏰ rejalar va natijalar", "GET /stats?day=YYYY-MM-DD": "kunlik natija"},
             "now": {"POST /stop": "ketayotgan Push'ni to'xtatish", "POST /check": "🩺 CRM'ni hozir tekshirish",
+                    "POST /do": "lidga yubormaydigan ish — /plan bilan bir xil so'rov, darhol bajariladi",
                     "DELETE /jobs/{id}": "rejani bekor qilish / ketayotganini to'xtatish"},
             "plan": {
                 "push": {"push_no": "№", "who": who, "limit": "soni", "at": "ISO vaqt (bo'lmasa — hozir)"},
@@ -947,6 +1018,7 @@ class Door:
                     "cold_after": "1–20", "statuses": "[\"all\"] | [\"cold\", \"status:N\", ...]"}},
                 "push_new": {"text": "egasining matni (variantlar bo'lishi mumkin) — nomini bot beradi"},
                 "push_current": {"push_no": "№"}, "push_archive": {"push_no": "№"},
+                "push_restore": {"push_no": "№ (ro'yxatdan olingan)"},
                 "dojim": {"rule_id": "/state'dan", "on": "true | false"}},
         }
 
@@ -1084,6 +1156,10 @@ class Door:
             dev = self.auth(request)
             return web.json_response(await self.templates(dev["uid"]))
 
+        async def h_do(request):
+            dev = self.auth(request)
+            return web.json_response(await self.do(dev["uid"], dev["id"], await body(request)))
+
         async def h_stop(request):
             dev = self.auth(request)
             return web.json_response(self.stop_now(dev["uid"]))
@@ -1106,6 +1182,7 @@ class Door:
         app.router.add_get(f"{API}/leads", h_leads)
         app.router.add_get(f"{API}/templates", h_templates)
         app.router.add_post(f"{API}/stop", h_stop)
+        app.router.add_post(f"{API}/do", h_do)
         app.router.add_post(f"{API}/check", h_check)
         return app
 
@@ -1245,6 +1322,9 @@ class Door:
               res: dict | None = None) -> None:
         self.db.run("UPDATE door_jobs SET status=?, finished_ts=?, sent=?, skipped=?, errors=?, note=? WHERE id=?",
                     (status, int(self.clock()), sent, skipped, errors, note[:200], job["id"]))
+        if job["id"] in self.quiet:                          # /do — natijani AI o'zi aytdi, chat toza
+            self.quiet.discard(job["id"])
+            return
         task = asyncio.create_task(self._result_note(job["id"]))
         task.add_done_callback(lambda t: t.cancelled() or t.exception())
 

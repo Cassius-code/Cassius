@@ -878,7 +878,7 @@ hamma qoidalari bilan. Shunda lidga ikki marta xabar ketmaydi. Kod — `door.py`
 API (`/api/v1`, JSON; `Authorization: Bearer <kalit>`, `X-Device: <telefon>`): `POST /pair`, `GET /me`, `GET /catalog`,
 `POST /plan`, `POST /confirm`, `GET /jobs`, `DELETE /jobs/{id}`, `GET /stats?day=YYYY-MM-DD`. Xato —
 `{"error": {"code", "message"}}` (o'zbekcha): `unauthorized`, `rate`, `no_crm`, `bad_push`, `bad_list`, `bad_time`,
-`bad_request`, `too_many`, `expired_plan`, `not_found`, `server`, `bad_template`, `shift_paused`.
+`bad_request`, `too_many`, `expired_plan`, `not_found`, `server`, `bad_template`, `shift_paused`, `need_confirm`.
 
 **AI uchun to'liq imkoniyat** (egasi, 2026-12-22: «AI'ga ish buyursam "botda yo'q ekan" demasin; lekin mening ekranimda
 katta menyu bo'lib tugmalar terilib turmasin»; «matnni men yozaman, AI yuboradi; CRM'dagi chatlarni hech qachon
@@ -888,6 +888,11 @@ o'qimaydi»). Hammasi faqat shu eshikda — botning ekranlariga tugma qo'shilmag
   🩺 oxirgi tekshiruv, ⏱ Avto-dojim qoidalari, kutayotgan rejalar), `GET /leads` (🔄 Lidlar bilan bir xil hisob — faqat
   sonlar va kodlar), `GET /templates` (CRM'dagi hamma shablon: `template_id`, nomi CRM'dan — bazaga yozilmaydi).
 - Darhol: `POST /stop` — ketayotgan Push shu lidda to'xtaydi; `POST /check` — 🩺 CRM'ni hozir tekshirish.
+- **`POST /do`** — lidga hech narsa yubormaydigan ish (smena, sozlamalar, ➕/📚/🗄 Push, ⏱): so'ramasdan darhol
+  (egasi, 2026-12-22: «AI'ga shunchaki yozib aytaman, u qiladi — karta to'ldirmayman»). Javobda nima qilingani va
+  `undo` — «↩️ Qaytarish» uchun o'sha `/do` ga yuboriladigan so'rov (vaqtli smena uchun `{"cancel_job": id}`). Hozirgi
+  smena buyrug'i natijasi shu javobda, chatga xabar yo'q. Lidlarga yuborish (`push`, `text`, `template`) `/do` da rad
+  etiladi (`need_confirm`) — faqat egasining «ha»si bilan (`/plan` → `/confirm`).
 - `POST /plan` → karta → bitta ✅ (`POST /confirm`), `action`:
   - `push`, `text` (avvalgidek), `template` — CRM'dagi istalgan shablon (`template_id`) lidlarga (kimga/soni/vaqti —
     Push kabi). Ro'yxat `waiting` — «💬 javob kutayotganlar» (CRM «Ждут ответа» yoki o'qilmagani bor): egasining
@@ -897,7 +902,7 @@ o'qimaydi»). Hammasi faqat shu eshikda — botning ekranlariga tugma qo'shilmag
   - Darhol bajariladiganlar (✅ dan keyin; ⏰ rejaga va chatga yozilmaydi): `settings` (`set`: `limit`, `speed`,
     `drip`, `idle_minutes`, `repeat_minutes`, `period_days`, `range`, `chain`, `cold_after`, `statuses` — faqat shu
     sherikniki, karta «eski → yangi»), `push_new` (`text` — 🎲 variantlar bilan; nomini bot beradi, CRM'ga fonda
-    qo'shiladi), `push_current`, `push_archive` (`push_no`), `dojim` (`rule_id`, `on`).
+    qo'shiladi), `push_current`, `push_archive`, `push_restore` (`push_no`), `dojim` (`rule_id`, `on`).
 
 **CRM'da pauza — xato emas** (egasi, 2026-12-22: «CRM'da pauza qilsam, bot "CRM ishlamayapti" deyapti; ekranda pauza
 turgan bo'lsa — men tanaffusdaman, "Davom etish" bosilsa bo'ldi»). Bot CRM smenasini (`/api/v1/shifts/me`) biladi:
