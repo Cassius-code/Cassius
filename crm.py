@@ -104,6 +104,9 @@ def unseal_text(blob: str) -> str:
         return ""
 
 
+SHIFT_ACTS = {"start": "on", "resume": "on", "pause": "paused", "end": "off"}   # tugma -> keyingi holat
+
+
 class CrmError(Exception):
     """CRM rad etdi yoki ulanib bo'lmadi — xabar egaga ko'rsatiladi. status — CRM javobi kodi (bo'lsa)."""
 
@@ -153,9 +156,19 @@ class _Rows(HTMLParser):
     bizniki). Oxirgi xabarning qisqa ko'rinishi faqat ⏱ Avto-dojim so'rasa olinadi (pv=True): egasining matni bilan
     solishtiriladi va tashlab yuboriladi — hech qayerga yozilmaydi (egasi, 2026-12-09: «faqat shu matnni ko'rishi kerak»).
     Lid kodi (CRM'dagi «код» — ⏱ «✅ Yuborildi» xabari va bosh menyu uchun) — faqat xotirada. Ism, raqam, teglar
-    o'qilmaydi. «gone» — lid chatni o'chirgan yoki bloklagan (CRM'ning data-gone belgisi; xabar unga yetmaydi)."""
+    o'qilmaydi. «gone» — lid chatni o'chirgan yoki bloklagan (CRM'ning data-gone belgisi; xabar unga yetmaydi).
+    «cover» — qatorda «o'rin bosish» belgisi bor: hamkasb yo'qligida lid bizga vaqtincha o'tgan («Передан на время»),
+    u qaytsa lid unga qaytadi (egasi, 2026-12-22: «bugun o'rin bosish bo'lib keldimi — Push boshqalarga qanday ketsa,
+    unga ham shunday ketsin»). Faqat qisqa belgilar (teg, chip) tekshiriladi — ism va xabar emas; matn saqlanmaydi.
+    «own» — CRM'ning data-own belgisi (o'z ish chati; faqat jurnaldagi son uchun)."""
 
     SKIP = {"tagx", "pk", "un", "pinb"}                     # teglar, belgilar — matn emas
+    NOCHIP = {"nm", "pv", "tm", "tnum", "letters", "av", "body", "l0", "pk", "un", "wait", "dot", "err", "ti", "tick",
+              "pinb", "read"}                               # ism, xabar, vaqt, ikonkalar — belgi emas
+    CHIP_TAGS = ("span", "b", "i", "em", "small", "mark")
+    VOID = ("img", "br", "input", "source", "wbr", "hr", "meta", "link")
+    # «o'rin bosish» belgisi — CRM tili o'zbekcha (lotin/kirill) yoki ruscha bo'lishi mumkin
+    COVER = ("o'rin bos", "ўрин бос", "урин бос", "на время", "временн", "замен", "подмен", "замещ", "cover")
 
     def __init__(self, pv: bool = False):
         super().__init__(convert_charrefs=True)
@@ -165,6 +178,14 @@ class _Rows(HTMLParser):
         self.span = self.skip = self.bold = 0
         self.text: list[str] = []
         self.btext: list[str] = []
+        self.chip, self.chip_ok, self.ctext = 0, False, []
+
+    @staticmethod
+    def _norm(s: str) -> str:
+        s = s.lower()
+        for ch in "’‘ʻʼ`´′":
+            s = s.replace(ch, "'")
+        return " ".join(s.split())
 
     def handle_starttag(self, tag, attrs):
         d = {k: (v or "") for k, v in attrs}
@@ -180,14 +201,22 @@ class _Rows(HTMLParser):
             self.cur = {"chat": d["data-chat"], "at": _ts(d.get("data-at")), "unread": unread,
                         "pinned": "data-pinned" in d, "out": False, "code": d.get("data-code", "").strip()[:40],
                         # lid chatni o'chirgan yoki botni bloklagan — CRM shunday belgilaydi (xabar yetmaydi)
-                        "gone": bool(d.get("data-gone"))}
+                        "gone": bool(d.get("data-gone")), "cover": False, "own": "data-own" in d}
             if self.want_pv:
                 self.cur.update(pv="", pvb="")
             self.span = self.skip = self.bold = 0
+            self.chip, self.chip_ok, self.ctext = 0, False, []
             self.rows.append(self.cur)
             return
         if self.cur is None:
             return
+        if tag not in self.VOID:
+            if self.chip:                                   # belgi ichida: ism/xabar bo'lsa — bu belgi emas
+                self.chip += 1
+                if self.NOCHIP & set(cls):
+                    self.chip_ok = False
+            elif tag in self.CHIP_TAGS and cls and not (self.NOCHIP & set(cls)):
+                self.chip, self.chip_ok, self.ctext = 1, True, [d.get("title", ""), " "]
         if tag == "i" and "tick" in cls:
             self.cur["out"] = True                          # ✓ — oxirgi xabar bizniki
         if not self.want_pv:
@@ -206,8 +235,18 @@ class _Rows(HTMLParser):
         if tag == "a":
             self.cur = None
             self.span = self.skip = self.bold = 0
+            self.chip, self.chip_ok, self.ctext = 0, False, []
             return
-        if self.cur is None or not self.span:
+        if self.cur is None:
+            return
+        if self.chip and tag not in self.VOID:
+            self.chip -= 1
+            if not self.chip:
+                t = self._norm("".join(self.ctext))
+                if self.chip_ok and len(t) <= 80 and any(k in t for k in self.COVER):
+                    self.cur["cover"] = True                # faqat ha/yo'q — matn saqlanmaydi
+                self.ctext = []
+        if not self.span:
             return
         if tag == "span":
             if self.skip:
@@ -220,6 +259,8 @@ class _Rows(HTMLParser):
             self.bold -= 1
 
     def handle_data(self, data):
+        if self.cur is not None and self.chip:
+            self.ctext.append(data)
         if self.cur is not None and self.span and not self.skip:
             self.text.append(data)
             if self.bold:
@@ -645,6 +686,35 @@ class CrmSession:
         html = await self.call("GET", f"/chats/list?folder={quote(folder)}&q=&status={quote(status, safe='')}"
                                       "&tag=&pick=&view=&who=&open=", text=True)
         return parse_rows(html, pv)
+
+    # ------------------------------------------------------------ smena (egasi, 2026-12-22: «ekranda pauza turgan bo'lsa —
+    # men tanaffusdaman; uni yo'qotish uchun «Davom etish» bosilsa bo'ldi»). CRM'ning o'z tugmalari bilan bir xil.
+    async def shift(self) -> str:
+        """CRM smenasi: "on" — ishda, "paused" — pauzada (tanaffus), "off" — smena yo'q yoki tugagan; "" — bilib
+        bo'lmadi."""
+        try:
+            j = await self.call("GET", "/api/v1/shifts/me")
+        except (CrmError, asyncio.TimeoutError, OSError):
+            return ""
+        if not isinstance(j, dict) or "shift" not in j:
+            return ""
+        sh = j.get("shift")
+        st = str(sh.get("status") or "") if isinstance(sh, dict) else ""
+        return st if st in ("on", "paused") else "off"
+
+    async def shift_act(self, act: str) -> str:
+        """Smena tugmasi — CRM'dagi «Начать смену», «Пауза», «Продолжить», «Закончить» bilan bir xil. -> yangi holat.
+        Holat allaqachon shunday bo'lsa (CRM 409) — xato emas."""
+        if act not in SHIFT_ACTS:
+            raise CrmError("Noma'lum smena buyrug'i")
+        try:
+            await self.call("POST", f"/api/v1/shifts/{act}", js={})
+        except CrmError as exc:
+            now = await self.shift()
+            if exc.status != 409 or now != SHIFT_ACTS[act]:
+                raise
+            return now
+        return await self.shift()
 
     async def statuses(self) -> list[tuple[str, str]]:
         """Lid statuslari (qiymat, nomi) — CRM'dagi «Статус» filtri. Kirishda olinadi; bo'lmasa — qayta kiriladi."""

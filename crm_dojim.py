@@ -190,7 +190,10 @@ class Dojim:
                     except asyncio.CancelledError:
                         raise
                     except CrmError as exc:
-                        self.err_of[acc] = str(exc)[:160]
+                        # CRM'da pauza (tanaffus) — xato emas (egasi, 2026-12-22); qadamlar pauza tugagach ketadi
+                        state = await self.hub.session(acc).shift()
+                        self.err_of[acc] = ("⏸ CRM'da pauza — tanaffus tugashini kutyapman" if state == "paused" else
+                                            "⏹ CRM'da smena boshlanmagan" if state == "off" else str(exc)[:160])
                     except Exception as exc:
                         log.exception("Avto-dojim")
                         self.err_of[acc] = type(exc).__name__
@@ -218,6 +221,7 @@ class Dojim:
         self.codes.update({r["chat"]: r["code"] for r in rows if r.get("code")})
         sent_ev: list[dict] = []
         out = {"new": 0, "sent1": 0, "sent2": 0, "answered": 0, "failed": 0}
+        shift = None                                      # CRM smenasi — yuborish xato bersagina so'raladi
         busy = {r["chat"] for r in self.db.all("SELECT chat FROM dojim_chats WHERE acc_id=? AND state IN "
                                                 "('wait1','wait2')", (acc,))}
         ours: dict[str, int] = {}                         # botning o'zi yuborgani (dojim yoki Push) — matn emas
@@ -282,6 +286,12 @@ class Dojim:
                 else:                                     # eski: DOJIM shabloni (hali ko'chirilmagan)
                     await sess.send_template(p["chat"], rule["tid2"], step_key(*key, 2), True)
             except CrmError as exc:
+                if exc.status not in (403, 404, 410):
+                    if shift is None:
+                        shift = await sess.shift()
+                    if shift == "paused":                 # CRM'da pauza — qadam yopilmaydi, pauza tugagach ketadi
+                        out["paused"] = out.get("paused", 0) + 1
+                        continue
                 self._set(key, "failed", str(exc)[:160])
                 out["failed"] += 1
                 log.warning("Avto-dojim %s → %s: %s", acc, p["chat"], exc)

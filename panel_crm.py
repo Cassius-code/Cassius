@@ -488,6 +488,10 @@ async def start(ctx, r: Req):
             title("🚀", r.L("PUSHNI TASDIQLANG", "ПОДТВЕРДИТЕ ПУШ")), "",
             card(head + ["", r.L("⏳ CRM'dan lidlar olinmoqda…", "⏳ Получаю лидов из CRM…")])))
     except (CrmError, asyncio.TimeoutError) as exc:
+        hint = await _shift_hint(ctx, r)                   # CRM'da pauza — xato emas
+        if hint is not None:
+            return ui.join(title("🚀", r.L("PUSHNI TASDIQLANG", "ПОДТВЕРДИТЕ ПУШ")), "", card(head + [""] + hint[0])), \
+                kb([hint[1], (r.L("🔄 Qayta urinish", "🔄 Ещё раз"), f"xs:{slot}")], nav(r, "u"))
         why = str(exc) if isinstance(exc, CrmError) else r.L("CRM javob bermadi", "CRM не ответил")
         return ui.join(title("🚀", r.L("PUSHNI TASDIQLANG", "ПОДТВЕРДИТЕ ПУШ")), "", card(head + ["", f"⚠️ {h(why)}",
                                                                                                 r.L(*CRM_FIX)])), \
@@ -881,6 +885,10 @@ def watch_line(ctx, r: Req) -> str:
         why = {"pin": r.L("PIN kerak — «🔐 Kirishni tekshirish»", "нужен PIN — «🔐 Проверить вход»"),
                "no_acc": r.L("akkaunt ulanmagan", "аккаунт не подключён")}.get(v["note"], r.L("CRM ulanmagan", "CRM не подключён"))
         return f"🩺 {at} — {r.L('tekshirib bo‘lmadi', 'не удалось проверить')}: {why}"
+    if v["ok"] and v["note"] == "paused":
+        return f"🩺 {at} — " + r.L("⏸ CRM'da pauza (tanaffus) — bu xato emas", "⏸ В CRM пауза (перерыв) — это не ошибка")
+    if v["ok"] and v["note"] == "off":
+        return f"🩺 {at} — " + r.L("⏹ CRM'da smena boshlanmagan — bu xato emas", "⏹ Смена в CRM не начата — это не ошибка")
     if v["ok"]:
         return f"🩺 {at} — " + r.L("✅ CRM joyida, bot ishlaydi", "✅ CRM в порядке, бот работает")
     return f"🩺 {at} — ⚠️ " + "; ".join(h(r.L(u, ru)) for _k, u, ru in v["problems"][:3])
@@ -1454,6 +1462,17 @@ async def new_title(ctx, r: Req):
 async def _create(ctx, r: Req, p: dict, raw: str):
     """➕ Push: nomni bot beradi (egasi, 2026-12-21: «har doim Push'ga bot o'zi nom bersin»); 🎲 matnda {a|b} yoki
     «---» bo'lsa — har variant CRM'da alohida shablon, har lidga tasodifiy biri."""
+    ui.WAIT.pop(r.uid, None)
+    start_push(ctx, r.uid, r.chat_id, r.lang, p, raw)
+    r.args = []
+    out = await home(ctx, r)
+    return ui.join(out[0], "", card([r.L("⏳ CRM'ga qo'shilmoqda — tayyor bo'lsa qisqa xabar keladi (o'zi o'chadi).",
+                                          "⏳ Добавляю в CRM — когда будет готово, придёт короткое сообщение (само удалится).")])), out[1]
+
+
+def start_push(ctx, uid: int, chat: int, lang: str, p: dict, raw: str = "") -> int:
+    """➕ Push yaratish (botda ham, 📱 AI'dan ham bir xil): ro'yxatga yoziladi, CRM'ga fonda qo'shiladi -> Push raqami.
+    Tayyor bo'lgach — qisqa xabar (o'zi o'chadi)."""
     cp = ctx.crm_pusher
     texts = V.build(p["text"]) if p["text"] else [""]
     texts = texts or [""]
@@ -1461,11 +1480,9 @@ async def _create(ctx, r: Req, p: dict, raw: str):
     auto = f"Push №{nid} · {datetime.fromtimestamp(time.time(), ctx.tz):%d.%m}"
     name = auto if raw in ("", "-", "—") else raw[:80]
     pid = cp.create(name, p["kind"], bool(texts[0]))
-    ui.WAIT.pop(r.uid, None)
-    chat, lang, uid = r.chat_id, r.lang, r.uid
     L = (lambda uz, ru: ru if lang == "ru" else uz)
     acc = cp.account()
-    who = _acc_name(ctx, r, acc)
+    who = _acc_name(ctx, _LangR(lang), acc)
 
     async def job():
         try:
@@ -1533,10 +1550,7 @@ async def _create(ctx, r: Req, p: dict, raw: str):
             keep = max(keep, KEEP_NOTE if bad else keep)
         await ui.toast(ctx.bot, chat, "\n".join(msg), keep)
     ui.bg(job())
-    r.args = []
-    out = await home(ctx, r)
-    return ui.join(out[0], "", card([r.L("⏳ CRM'ga qo'shilmoqda — tayyor bo'lsa qisqa xabar keladi (o'zi o'chadi).",
-                                          "⏳ Добавляю в CRM — когда будет готово, придёт короткое сообщение (само удалится).")])), out[1]
+    return pid
 
 
 # ───────────────────────── 📚 Push'lar
@@ -1607,6 +1621,51 @@ async def library(ctx, r: Req):
 RESCAN_WAIT = 120                                 # 🔄 hamma ro'yxat (statuslar bo'yicha ham) — sekinroq
 
 
+async def _shift_hint(ctx, r: Req):
+    """CRM'da pauza (tanaffus) yoki smena boshlanmagan bo'lsa — bu xato emas: tushunarli matn va CRM'dagi tugma bilan bir
+    xil «▶️ Davom etish» / «▶️ Smenani boshlash» (egasi, 2026-12-22: «ekranda pauza turgan bo'lsa — men tanaffusdaman;
+    uni yo'qotish uchun «Davom etish» bosilsa bo'ldi»). -> (qatorlar, tugma) yoki None (pauza emas)."""
+    tok = NO_PIN.set(True)
+    try:
+        state = await asyncio.wait_for(ctx.crm.session(ctx.crm_pusher.account()).shift(), PREVIEW_WAIT)
+    except Exception:
+        return None
+    finally:
+        NO_PIN.reset(tok)
+    if state == "paused":
+        return ([r.L("⏸ Siz CRM'da <b>pauzadasiz</b> (tanaffus) — bu xato emas.",
+                     "⏸ Вы в CRM <b>на паузе</b> (перерыв) — это не ошибка."),
+                 r.L("«▶️ Davom etish» — CRM'dagi «Продолжить» bilan bir xil: tanaffus tugaydi, Push ishlaydi.",
+                     "«▶️ Продолжить» — то же, что «Продолжить» в CRM: перерыв закончится, Пуш заработает.")],
+                (r.L("▶️ Davom etish", "▶️ Продолжить"), "xsh:resume"))
+    if state == "off":
+        return ([r.L("⏹ CRM'da <b>smena boshlanmagan</b> — bu xato emas.", "⏹ В CRM <b>смена не начата</b> — это не ошибка."),
+                 r.L("«▶️ Smenani boshlash» — CRM'dagi «Начать смену» bilan bir xil.",
+                     "«▶️ Начать смену» — то же, что «Начать смену» в CRM.")],
+                (r.L("▶️ Smenani boshlash", "▶️ Начать смену"), "xsh:start"))
+    return None
+
+
+@screen("xsh", "full")
+async def shift_btn(ctx, r: Req):
+    """▶️ Davom etish / ▶️ Smenani boshlash — CRM'dagi tugma bilan bir xil (faqat egasi bossa)."""
+    act = r.args[0] if r.args else ""
+    if act in ("resume", "start"):
+        tok = NO_PIN.set(True)
+        try:
+            now = await asyncio.wait_for(ctx.crm.session(ctx.crm_pusher.account()).shift_act(act), PREVIEW_WAIT)
+            msg = r.L("▶️ Smena davom etyapti — CRM'da ham", "▶️ Смена продолжается — в CRM тоже") if now == "on" else \
+                r.L("⚠️ CRM smenani o'zgartirmadi — CRM'ning o'zida bosing", "⚠️ CRM не изменил смену — нажмите в самой CRM")
+        except (CrmError, asyncio.TimeoutError) as exc:
+            msg = "⚠️ " + (h(exc) if isinstance(exc, CrmError) else r.L("CRM javob bermadi", "CRM не ответил"))
+        finally:
+            NO_PIN.reset(tok)
+        await ui.toast(ctx.bot, r.chat_id, msg)
+    ui.view(r, "u")
+    r.args = []
+    return await home(ctx, r)
+
+
 @screen("xv", "full")
 async def rescan(ctx, r: Req):
     """🔄 Lidlarni qayta ko'rish: bot CRM'dagi lidlarni qaytadan sanaydi va nimalar bo'layotganini ko'rsatadi (faqat
@@ -1622,6 +1681,10 @@ async def rescan(ctx, r: Req):
         v = await _loading(ctx, r, asyncio.wait_for(cp.rescan(acc), RESCAN_WAIT), ui.join(
             head, "", card([r.L("⏳ CRM'dagi hamma lid sanalmoqda…", "⏳ Считаю всех лидов в CRM…")])))
     except (CrmError, asyncio.TimeoutError) as exc:
+        hint = await _shift_hint(ctx, r)                   # CRM'da pauza — xato emas
+        if hint is not None:
+            return ui.join(head, "", card(hint[0])), kb([hint[1], (r.L("🔄 Qayta urinish", "🔄 Ещё раз"), "xv")],
+                                                        nav(r, "u"))
         why = str(exc) if isinstance(exc, CrmError) else r.L("CRM javob bermadi", "CRM не ответил")
         return ui.join(head, "", card([f"⚠️ {h(why)}", r.L(*CRM_FIX)])), \
             kb([(r.L("🔄 Qayta urinish", "🔄 Ещё раз"), "xv")], nav(r, "u"))
@@ -1648,6 +1711,9 @@ async def rescan(ctx, r: Req):
         return (" — " + ", ".join(cs[:12]) + (" …" if len(cs) > 12 else "")) if cs else ""
     lines.append(r.L(f"🆕 Bugun RD'ga o'tgan yangi lid: <b>{len(v['new_codes'])}</b>",
                      f"🆕 Сегодня переведены в RD: <b>{len(v['new_codes'])}</b>") + codes(v["new_codes"]))
+    lines.append(r.L(f"🔁 O'rin bosish (hamkasbdan vaqtincha): <b>{len(v['cover_codes'])}</b> — Push oddiy liddek",
+                     f"🔁 Замена (временно от коллеги): <b>{len(v['cover_codes'])}</b> — Пуш как обычным")
+                 + codes(v["cover_codes"]))
     sent = [f"№{p} — {n}" for p, n in v["by_push"]] + ([f"📱 APK — {v['apk_today']}"] if v["apk_today"] else [])
     lines.append(r.L(f"📣 Bugun Push olgan: <b>{v['pushed_today']}</b>", f"📣 Получили Пуш сегодня: <b>{v['pushed_today']}</b>")
                  + (f" ({' · '.join(sent)})" if sent else ""))
@@ -1666,9 +1732,9 @@ async def rescan(ctx, r: Req):
         lines.append(r.L(f"⚠️ Ba'zi ro'yxatlar {LIST_MAX} taga yetdi — eng eski lidlar ko'rinmasligi mumkin.",
                          f"⚠️ Некоторые списки дошли до {LIST_MAX} — самые старые могут быть не видны."))
     lines += ["", r.L("<i>☀️ / 🌙 kartasi bilan bir xil hisob: faol = tayyor + o'tkazildi. Lidlarning ismi va "
-                      "yozishmalari o'qilmaydi — faqat bugun RD'ga o'tgan lidlarning kodi.</i>",
+                      "yozishmalari o'qilmaydi — faqat bugun RD'ga o'tgan va o'rin bosish lidlarining kodi.</i>",
                       "<i>Тот же счёт, что в карточке ☀️ / 🌙: активные = готовы + пропущены. Имена и переписка "
-                      "лидов не читаются — только коды переведённых в RD сегодня.</i>")]
+                      "лидов не читаются — только коды переведённых в RD сегодня и замены.</i>")]
     return ui.join(head, "", card(lines)), kb([(r.L("🔄 Yana ko'rish", "🔄 Ещё раз"), "xv")], nav(r, "u"))
 
 

@@ -100,6 +100,7 @@ class CrmWatch:
             return {"ts": now, "ok": None, "problems": [], "note": "no_acc"}
         st = self._state()
         base = st.get("base") or {}
+        note = ""
         hard: list[str] = []                     # aniq buzilgan (darhol aytiladi)
         soft: list[str] = []                     # o'tkinchi bo'lishi mumkin (ketma-ket bo'lsa aytiladi)
         tok = NO_PIN.set(True)                   # tekshiruv PIN so'ramaydi — eslab qolingani bo'lmasa, o'tkaziladi
@@ -153,6 +154,15 @@ class CrmWatch:
                     await self._skeleton(sess, st, now, force_js, hard)
                 except (CrmError, asyncio.TimeoutError, OSError) as exc:
                     log.info("CRM skeleti olinmadi: %s", type(exc).__name__)
+            # CRM'da pauza (tanaffus) yoki smena yo'q — ro'yxat berilmasligi xato emas (egasi, 2026-12-22: «CRM'da pauza
+            # qilsam, bot "CRM ishlamayapti" deyapti»). Faqat CRM dasturi o'zgargani (js:…) aytiladi.
+            if [k for k in hard + soft if not k.startswith("js:")]:
+                shift = await sess.shift()
+                if shift in ("paused", "off"):
+                    hard = [k for k in hard if k.startswith("js:")]
+                    soft = []
+                    self.fails.clear()
+                    note = shift
         except (asyncio.TimeoutError, OSError):
             soft.append("login")
         finally:
@@ -167,7 +177,8 @@ class CrmWatch:
         problems = [(k,) + self._text(k, st) for k in keys]
         st["base"] = base
         self._save(st)
-        res = {"ts": now, "ok": not problems, "problems": problems, "note": "soft" if soft and not problems else ""}
+        res = {"ts": now, "ok": not problems, "problems": problems,
+               "note": note or ("soft" if soft and not problems else "")}
         await self._notify(res, st)
         return res
 

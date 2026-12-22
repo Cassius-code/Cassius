@@ -46,11 +46,15 @@ log = logging.getLogger("crm_push")
 
 MAX_ERRORS = 3                 # ketma-ket shuncha chatga yuborilmasa — Push to'xtaydi (sababi ko'rsatiladi)
 RECHECK = 60                   # yuborish paytida chatlar ro'yxati shuncha soniyada bir yangilanadi (gaplashib qoldimi)
+PAUSE_POLL = 60                # CRM'da pauza — shuncha soniyada bir smena qayta so'raladi
+PAUSE_MAX = 4 * 3600           # pauza shundan uzoq cho'zilsa — Push to'xtaydi (sababi aytiladi)
 OWN_PUSH_GAP = 300             # CRM'dagi oxirgi xabar bizning Push'dan keyin shuncha soniya ichida — o'sha Push
 SLOTS = ("morning", "day", "evening")
 COLD = "__cold__"              # 🏷 «🧊 Javob bermaganlar» — Push faqat ularga (egasi, 2026-12-09)
 NOREPLY = "__noreply_today__"  # 📱 «bugun Push olib javob bermaganlar» — AI shu lidlarga yana yuborsin (egasi, 2026-12-21)
-MARKS = (COLD, NOREPLY)        # ro'yxat emas — belgilar (CRM statusi emas)
+WAITS = "__waiting__"          # 📱 «javob kutayotganlarga shu matnni yubor» (egasi, 2026-12-22: «matnni men yozaman, AI
+#                                yuboradi; chatlarni hech qachon o'qimaydi») — CRM'ning «Ждут ответа» belgisi bo'yicha
+MARKS = (COLD, NOREPLY, WAITS)  # ro'yxat emas — belgilar (CRM statusi emas)
 REPEAT_MAX = 7 * 24 * 60       # 🔁 Takror — 0 (cheklovsiz) dan bir haftagacha; 180 endi qat'iy emas (egasi, 2026-12-21)
 MISSING = (400, 403, 404)      # CRM bu papkani bermadi (masalan FD yo'q) — bo'sh deb olinadi
 PAR = 6                        # CRM'ga bir vaqtda nechta ro'yxat so'rovi (ketma-ket — sekin edi; egasi 2026-12-21)
@@ -455,6 +459,12 @@ class CrmPusher:
                 out.update(c for _t, c in ts[j:i + 1])
         return out
 
+    @staticmethod
+    def _log_rows(rows: list[dict]) -> None:
+        """Jurnalga faqat sonlar: 🔁 o'rin bosish belgisi CRM'da topilyaptimi (ism, kod, yozishma yo'q)."""
+        log.info("CRM ro'yxat: faol %d, o'rin bosish %d, data-own'siz %d", len(rows),
+                 sum(1 for r in rows if r.get("cover")), sum(1 for r in rows if not r.get("own", True)))
+
     def note_seen(self, acc_id: int, rows: list[dict], fd: set, now: int | None = None) -> None:
         """Chat CRM'da birinchi ko'ringan va FD'da ko'ringan vaqti, oxirgi haqiqiy yozishmasi (ommaviy ko'chirish
         vaqti emas). Yangi lid — ro'yxatda bugun yakka o'zi paydo bo'lgan chat: lid bizga «Переведён в RD» paytida
@@ -470,7 +480,8 @@ class CrmPusher:
         # xolos (egasi, 2026-12-21: «sherigimda lidlar yo'qdek»). Qolgan hollarda yangi paydo bo'lgan chat — bugun
         # RD'ga o'tgan lid, oxirgi yozishmasi qachon bo'lishidan qat'i nazar (o'sha kuni Push yo'q).
         strict = not known or len(rows) >= LIST_MAX
-        new = [(acc_id, r["chat"], 0 if r["chat"] in moved or (strict and r["at"] < today) else now,
+        # «o'rin bosish» — hamkasbdan vaqtincha o'tgan lid: yangi lid emas, Push oddiy liddek (egasi, 2026-12-22)
+        new = [(acc_id, r["chat"], 0 if r["chat"] in moved or r.get("cover") or (strict and r["at"] < today) else now,
                 now if r["chat"] in fd else 0, 0 if r["chat"] in moved else r["at"])
                for r in rows if r["chat"] not in known]
         new += [(acc_id, c, now, now, 0) for c in fd if c not in known and all(c != x[1] for x in new)]
@@ -503,6 +514,7 @@ class CrmPusher:
         rows, capped, seen, arch = self._shape(every, parts, sts)
         by_status = [(name, len(parts[v])) for v, name in opts if parts.get(v) is not None]
         waiting = {r["chat"] for r in wait_rows}
+        self._log_rows(seen)
         self.note_seen(acc_id, seen, fd, now)
         got_today = self.db.all("SELECT push_id, COUNT(DISTINCT chat) AS n FROM crm_push_got WHERE acc_id=? AND ts>=? "
                                 "GROUP BY push_id ORDER BY push_id", (acc_id, today))
@@ -512,7 +524,7 @@ class CrmPusher:
         return {"total": len(seen) + len(arch), "active": len(seen), "rows": len(rows), "sts": bool(sts),
                 "archived": sum(1 for r in arch if r["chat"] not in fd),
                 "fd_out": sum(1 for r in arch if r["chat"] in fd), "by_status": by_status,
-                "new_codes": aud["new_today"], "pushed_today": self.db.scalar(
+                "new_codes": aud["new_today"], "cover_codes": aud["covers"], "pushed_today": self.db.scalar(
                     "SELECT COUNT(DISTINCT chat) FROM crm_push_got WHERE acc_id=? AND ts>=?", (acc_id, today)),
                 "by_push": [(g["push_id"], g["n"]) for g in got_today if g["push_id"] > 0],
                 "apk_today": sum(g["n"] for g in got_today if g["push_id"] <= 0),
@@ -570,11 +582,13 @@ class CrmPusher:
         idle = max(0, self.prefs.get_int("push_idle_minutes"))
         cold_n, cold_mode = self.cold_after(), COLD in self._sts(ovr)
         noreply = NOREPLY in self._sts(ovr)              # 📱 bugun Push olib javob bermaganlar — faqat ular
+        waits = ovr is not None and WAITS in self._sts(ovr)  # 📱 javob kutayotganlar — faqat ular
         today = day_start(now, self.tz)
         stat = {"rows": len(rows), "waiting": 0, "fd": 0, "new": 0, "window": 0, "got_before": 0, "done": 0,
                 "cold": 0, "warm": 0, "repeated": 0, "busy": 0, "today": 0, "gone": 0, "refused": 0, "moved": 0,
-                "missing": 0, "replied": 0, "unpushed": 0}
+                "missing": 0, "replied": 0, "unpushed": 0, "not_waiting": 0}
         new_today: list[str] = []                            # bugun RD'ga o'tgan yangi lidlar (kodlari — 🔄 da tekshirish uchun)
+        covers: list[str] = []                               # 🔁 o'rin bosish lidlari (kodlari — 🔄 da tekshirish uchun)
         codes = ovr.get("codes") if ovr is not None else None
         if codes is not None:                                # 📱 aniq lidlar — faqat shular
             rows = [r for r in rows if r.get("code") and r["code"] in codes]
@@ -589,9 +603,13 @@ class CrmPusher:
             if sn is not None and sn[3] > now - DEAD_DAYS * 86400:
                 stat["refused"] += 1                         # yaqinda CRM bu chatga yubormadi
                 continue
+            cover = bool(r.get("cover"))                     # 🔁 o'rin bosish — hamkasbdan vaqtincha o'tgan
+            if cover:
+                covers.append(r.get("code") or "")
             if c in moved:                                   # ommaviy ko'chirish vaqti — suhbat emas
                 stat["moved"] += 1
-                r = dict(r, at=sn[2] if sn is not None else 0)
+                # o'rin bosishda oxirgi haqiqiy yozishma noma'lum bo'lsa — o'tgan vaqti (🗓 davrdan tushib qolmasin)
+                r = dict(r, at=(sn[2] if sn is not None else 0) or (r["at"] if cover else 0))
             # Bugun RD'ga o'tgan yangi lid — bot uni ro'yxatda bugun birinchi marta ko'rgan (note_seen) yoki u bugun
             # FD'da edi. Lid FD'da necha kun turganidan qat'i nazar — bizga bugun o'tdi (egasi, 2026-12-21: «lid FD'da
             # eskiroq bo'lishi mumkin, ammo menga shu yozuvdan keyin o'tadi»). O'sha kuni Push yo'q.
@@ -599,9 +617,20 @@ class CrmPusher:
             if c in fd:
                 stat["fd"] += 1                              # hozir FD'da (stavka) — hech narsa ketmaydi
                 continue
-            if sn is not None and (sn[0] >= today or sn[1] >= today):
+            # 🔁 o'rin bosish bugun kelgan bo'lsa ham yangi lid emas — Push boshqalarga qanday ketsa, unga ham shunday
+            # (egasi, 2026-12-22). Bugun FD'da ko'ringan bo'lsa — baribir yangi (stavka).
+            if sn is not None and (sn[1] >= today or (sn[0] >= today and not cover)):
                 stat["new"] += 1
                 new_today.append(r.get("code") or "")
+                continue
+            if waits:                                        # 📱 egasi javob kutayotganlarga o'z matnini aytdi
+                if not (c in waiting or r["unread"] > 0):
+                    stat["not_waiting"] += 1
+                    continue
+                if any(p == push_id for p, _t in hist.get(c, [])):
+                    stat["got_before"] += 1
+                    continue
+                keep.append((c, self.talk_of(r, last), push_id))
                 continue
             if codes is None and (c in waiting or r["unread"] > 0):
                 stat["waiting"] += 1                         # javob kutyapti — Push emas, javob kerak
@@ -667,13 +696,14 @@ class CrmPusher:
                    "week" if t >= today - 6 * 86400 else "older"] += 1
             by_push[pid] = by_push.get(pid, 0) + 1
         return {"items": items, "pool": len(keep), "stat": stat, "groups": groups, "limit": n, "total": len(rows),
-                "new_today": new_today,
+                "new_today": new_today, "covers": covers,
                 "by_push": dict(sorted(by_push.items())), "chain": chain}
 
     async def _audience(self, sess, acc: int, slot: str, push_id: int, ovr: dict | None = None) -> dict:
         (rows, capped, every, arch), wait_rows, fd = await asyncio.gather(
             self.lists(sess, ovr), sess.chats("waiting"), self.fd_chats(sess))     # bir vaqtda — tezroq
         waiting = {r["chat"] for r in wait_rows}
+        self._log_rows(every)
         self.note_seen(acc, every, fd)
         moved = self.moved(every, self._last_push(acc))
         aud = self.audience(acc, rows, waiting, slot, push_id, fd=fd, moved=moved, ovr=ovr)
@@ -719,10 +749,12 @@ class CrmPusher:
         if self.unset():
             return {"error": "no_acc"}
         texts = list(ovr.get("text") or []) if ovr is not None else []
+        tpl = (ovr or {}).get("tpl")            # 📎 CRM'dagi istalgan shablon (AI: «shu shablonni shu lidlarga yubor»)
         if ovr is not None:
             chain = None
             push = ({"id": -int(ovr["job"]), "kind": "text", "has_text": 1, "archived": 0} if texts else
-                    self.get(int(ovr.get("push_id") or 0)))
+                    {"id": -int(ovr["job"]), "kind": tpl["kind"], "has_text": int(bool(tpl["texts"])), "archived": 0}
+                    if tpl else self.get(int(ovr.get("push_id") or 0)))
             if push is None or push["archived"]:
                 return {"error": "no_push"}
         else:
@@ -737,23 +769,36 @@ class CrmPusher:
             st["chain"] = {}                                 # ⛓ qaysi Push nechta lidga ketdi
         stats = {acc_id: st}
         # oddiy matn — 🧾 Push natijalariga yozilmaydi (u Push emas); natijasi 📱 ishning o'zida
-        run_id = None if texts else int(self.db.run(
+        run_id = None if texts or tpl else int(self.db.run(
             "INSERT INTO crm_runs(started_ts, slot, push_id, status, acc_id) VALUES(?,?,?,'running',?)",
             (started, slot, push["id"], acc_id)).lastrowid)
         soft = ovr is None or ovr.get("codes") is None       # aniq lidlar — «gaplashib qoldi» tekshiruvi yo'q
         # ovozli shablonning matni yo'q hisoblanadi (CRM o'zi shunday)
         texts_of = {p["id"]: bool(p["has_text"]) and p["kind"] != "voice" for p in (chain or [push])}
+        if tpl:
+            texts_of[push["id"]] = bool(tpl["texts"])
 
         def live() -> None:
-            me["progress"] = f"{st['sent']}/{st['total']}" + (f" · ✖️ {st['failed']}" if st["failed"] else "")
+            me["progress"] = f"{st['sent']}/{st['total']}" + (f" · ✖️ {st['failed']}" if st["failed"] else "") + \
+                (" · ⏸ CRM pauzada — kutyapman" if st.get("paused") else "")
 
         try:
             sess = self.hub.session(acc_id, pin_for(acc_id) if pin_for is not None else None)
-            tids = {p["id"]: ([] if texts else self.variants(p["id"], acc_id)) for p in (chain or [push])}
+            tids = {p["id"]: ([] if texts else [tpl["id"]] if tpl else self.variants(p["id"], acc_id))
+                    for p in (chain or [push])}
             if not texts and not tids[push["id"]]:
                 st["why"] = "bu akkauntda shu Push shabloni yo'q — «➕ Yangi Push»"
                 return self._finish(run_id, push, slot, stats, acc_id)
-            aud = await self._audience(sess, acc_id, slot, push["id"], ovr)
+            try:
+                aud = await self._audience(sess, acc_id, slot, push["id"], ovr)
+            except CrmError:
+                held = await self._hold(sess, me, st, live)    # CRM'da pauza — tugashini kutadi
+                if held != "on":
+                    if not held:
+                        raise
+                    st["why"] = held
+                    return self._finish(run_id, push, slot, stats, acc_id)
+                aud = await self._audience(sess, acc_id, slot, push["id"], ovr)
             st["codes"] = dict(zip((c for c, _t, _p in aud["items"]), aud.get("codes") or []))
             items, st["capped"] = aud["items"], aud["capped"]
             st["total"] = len(items)
@@ -788,14 +833,28 @@ class CrmPusher:
                     st["skipped"] += 1
                     continue
                 first = False
-                try:
-                    # 🎲 har lidga tasodifiy variant; kalit — Push+chat (bitta raqam bir chatga bir marta)
-                    if texts:
-                        await sess.send_text(chat, random.choice(texts), send_key(acc_id, chat, pid))
-                    else:
-                        await sess.send_template(chat, random.choice(tids[pid]), send_key(acc_id, chat, pid),
-                                                 texts_of[pid])
-                except CrmError as exc:
+                err, held = None, ""
+                for again in (False, True):
+                    try:
+                        # 🎲 har lidga tasodifiy variant; kalit — Push+chat (bitta raqam bir chatga bir marta)
+                        if texts:
+                            await sess.send_text(chat, random.choice(texts), send_key(acc_id, chat, pid))
+                        else:
+                            await sess.send_template(chat, random.choice(tids[pid]), send_key(acc_id, chat, pid),
+                                                     texts_of[pid])
+                        err = None
+                    except CrmError as exc:
+                        err = exc
+                        if not again and exc.status not in DEAD:
+                            held = await self._hold(sess, me, st, live)   # CRM'da pauza — tugagach shu lidga qayta
+                            if held == "on":
+                                continue
+                    break
+                if held and held != "on":                    # pauza juda uzoq / smena tugadi / to'xtatildi
+                    st["why"] = held
+                    break
+                if err is not None:
+                    exc = err
                     st["failed"] += 1
                     st["why"] = str(exc)[:160]
                     if exc.status in DEAD:                   # shu bitta chat — qolganlariga davom
@@ -832,6 +891,34 @@ class CrmPusher:
             log.exception("CRM Push")
             st["why"] = type(exc).__name__
         return self._finish(run_id, push, slot, stats, acc_id)
+
+    async def _hold(self, sess, me: dict, st: dict, live) -> str:
+        """CRM smenasi pauzada (tanaffus) — bu xato emas: Push pauza tugashini kutadi (egasi, 2026-12-22: «ekranda pauza
+        turgan bo'lsa — men tanaffusdaman; «Davom etish» bosilsa — tamom»). -> "on": smena yana ishda, qayta urinish;
+        "": pauza emas (oddiy xato); boshqa matn — to'xtash sababi."""
+        state = await sess.shift()
+        if state == "off":
+            return "CRM'da smena yo'q (boshlanmagan yoki tugagan) — Push to'xtadi"
+        if state != "paused":
+            return ""
+        st["paused"] = True
+        live()
+        waited = 0
+        try:
+            while waited < PAUSE_MAX:
+                if me.get("stop"):
+                    return "to'xtatildi"
+                await self._sleep(PAUSE_POLL)
+                waited += PAUSE_POLL
+                now = await sess.shift()
+                if now == "on":
+                    return "on"
+                if now == "off":
+                    return "CRM'da smena tugadi — Push to'xtadi"
+            return f"CRM pauzasi {PAUSE_MAX // 3600} soatdan oshdi — Push to'xtadi"
+        finally:
+            st["paused"] = False
+            live()
 
     def _finish(self, run_id: int | None, push, slot: str, stats: dict, acc_id: int) -> dict:
         me = self._runs.pop(acc_id, None) or {}

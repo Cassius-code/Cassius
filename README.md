@@ -597,7 +597,11 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
      yozishmasi FD'dagi, eski bo'lsa ham (egasi, 2026-12-21: «lid FD'da eskiroq bo'lishi mumkin, ammo menga shu
      yozuvdan keyin o'tadi; ungacha u men uchun yo'q»). Shuning uchun: chat ro'yxatda bugun yakka o'zi birinchi marta
      paydo bo'lsa yoki bugun FD papkasida bo'lgan bo'lsa — «bugun RD'ga o'tgan yangi lid», ertadan oddiy lid. Eski lid
-     FD'ga qaytmaydi (egasi). Boshqa operatordan to'da bo'lib ko'chib kelgan chatlar (o'rin bosish, 90 soniyada 8+
+     FD'ga qaytmaydi (egasi). **🔁 O'rin bosish** (hamkasbdan vaqtincha o'tgan lid — ro'yxatda «o'rin bosish» /
+     «на время» belgisi): yangi lid emas, Push boshqalarga qanday ketsa unga ham shunday — bugun kelgan bo'lsa ham
+     (egasi, 2026-12-22: «bugun o'rin bosish bo'lib keldimi — unga Push qilish kerak»). Bot faqat qisqa belgini
+     o'qiydi (ism va xabar emas); 🔄 Lidlar'da «🔁 O'rin bosish: N» va kodlari. Boshqa operatordan to'da bo'lib ko'chib
+     kelgan chatlar (90 soniyada 8+
      chat) — yangi lid emas (egasi, 2026-12-21: «boshqa operatorning lidlari menga o'tadi … bot ularni yangi lid deb
      Push yubormayapti»). Bot akkauntni birinchi marta ko'rayotgan bo'lsa (sherik akkaunti bugun ulandi) yoki ro'yxat
      300 ga yetgan bo'lsa — bugun yozishmagan chat eski lid: bot uni endi ko'rdi xolos (egasi, 2026-12-21: «sherigimda
@@ -874,7 +878,34 @@ hamma qoidalari bilan. Shunda lidga ikki marta xabar ketmaydi. Kod — `door.py`
 API (`/api/v1`, JSON; `Authorization: Bearer <kalit>`, `X-Device: <telefon>`): `POST /pair`, `GET /me`, `GET /catalog`,
 `POST /plan`, `POST /confirm`, `GET /jobs`, `DELETE /jobs/{id}`, `GET /stats?day=YYYY-MM-DD`. Xato —
 `{"error": {"code", "message"}}` (o'zbekcha): `unauthorized`, `rate`, `no_crm`, `bad_push`, `bad_list`, `bad_time`,
-`bad_request`, `too_many`, `expired_plan`, `not_found`, `server`.
+`bad_request`, `too_many`, `expired_plan`, `not_found`, `server`, `bad_template`, `shift_paused`.
+
+**AI uchun to'liq imkoniyat** (egasi, 2026-12-22: «AI'ga ish buyursam "botda yo'q ekan" demasin; lekin mening ekranimda
+katta menyu bo'lib tugmalar terilib turmasin»; «matnni men yozaman, AI yuboradi; CRM'dagi chatlarni hech qachon
+o'qimaydi»). Hammasi faqat shu eshikda — botning ekranlariga tugma qo'shilmagan. `GET /caps` — AI uchun to'liq ro'yxat
+(qoidalar, hamma buyruq va qiymatlari).
+- O'qish: `GET /state` (CRM smenasi, ketayotgan Push va uning holati, hozirgi Push, shu sherikning Push sozlamalari,
+  🩺 oxirgi tekshiruv, ⏱ Avto-dojim qoidalari, kutayotgan rejalar), `GET /leads` (🔄 Lidlar bilan bir xil hisob — faqat
+  sonlar va kodlar), `GET /templates` (CRM'dagi hamma shablon: `template_id`, nomi CRM'dan — bazaga yozilmaydi).
+- Darhol: `POST /stop` — ketayotgan Push shu lidda to'xtaydi; `POST /check` — 🩺 CRM'ni hozir tekshirish.
+- `POST /plan` → karta → bitta ✅ (`POST /confirm`), `action`:
+  - `push`, `text` (avvalgidek), `template` — CRM'dagi istalgan shablon (`template_id`) lidlarga (kimga/soni/vaqti —
+    Push kabi). Ro'yxat `waiting` — «💬 javob kutayotganlar» (CRM «Ждут ответа» yoki o'qilmagani bor): egasining
+    matni aynan shularga; chat ochilmaydi, faqat belgi.
+  - `shift` — `op`: `pause` (`minutes` bilan — N daqiqadan keyin ▶️ o'zi davom etadi, ⏰ Rejalar'da ko'rinadi),
+    `resume`, `start`, `end`; `at` — vaqtida. CRM'dagi «Пауза / Продолжить / Начать смену / Закончить» bilan bir xil.
+  - Darhol bajariladiganlar (✅ dan keyin; ⏰ rejaga va chatga yozilmaydi): `settings` (`set`: `limit`, `speed`,
+    `drip`, `idle_minutes`, `repeat_minutes`, `period_days`, `range`, `chain`, `cold_after`, `statuses` — faqat shu
+    sherikniki, karta «eski → yangi»), `push_new` (`text` — 🎲 variantlar bilan; nomini bot beradi, CRM'ga fonda
+    qo'shiladi), `push_current`, `push_archive` (`push_no`), `dojim` (`rule_id`, `on`).
+
+**CRM'da pauza — xato emas** (egasi, 2026-12-22: «CRM'da pauza qilsam, bot "CRM ishlamayapti" deyapti; ekranda pauza
+turgan bo'lsa — men tanaffusdaman, "Davom etish" bosilsa bo'ldi»). Bot CRM smenasini (`/api/v1/shifts/me`) biladi:
+- 🩺 nazorat pauzada (yoki smena yo'q bo'lsa) xabar bermaydi — «🩺 HH:MM — ⏸ CRM'da pauza (tanaffus) — bu xato emas».
+- Push yuborayotganda CRM pauzaga o'tsa — to'xtamaydi: «⏸ CRM pauzada — kutyapman», pauza tugagach o'sha liddan
+  davom etadi (4 soatdan oshsa yoki smena tugasa — sababi bilan to'xtaydi). ⏱ Avto-dojim qadami pauzada yopilmaydi.
+- ☀️ / 🌙 kartasi va 🔄 Lidlar pauzada: «⏸ Siz CRM'da pauzadasiz — bu xato emas» va «▶️ Davom etish» (CRM'dagi
+  «Продолжить» bilan bir xil); smena boshlanmagan bo'lsa — «▶️ Smenani boshlash».
 
 ## Buyruqlar
 

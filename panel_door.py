@@ -83,7 +83,14 @@ async def apk(ctx, r: Req):
 def job_line(ctx, r: Req, job) -> str:
     d = _door(ctx)
     spec = d.spec(job)
+    if job["action"] == "shift":                         # ⏸/▶️/⏹ smena — lid yo'q
+        when = d.when_text(job["at_ts"]) if job["status"] == "scheduled" else _ago(ctx, job["at_ts"])
+        out = f"{STATUS_UZ.get(job['status'], '')} №{job['id']} · {when} · {h(d.what_text(spec) if spec else '')}"
+        if job["status"] not in ("scheduled", "running", "done") and job["note"] and job["note"] != "cancel":
+            out += f"\n    ⚠️ {h(job['note'][:80])}"
+        return out
     what = (f"📣 {job['push_id']}-Push" if job["action"] == "push" else
+            h(d.what_text(spec)) if job["action"] == "template" and spec else
             "✏️ «" + h((spec.get("text") or "").replace("\n", " ")[:30]) + "…»")
     if spec:
         who = h(d.who_text(spec)) if spec.get("codes") or "sts" in spec else ""

@@ -33,8 +33,8 @@ from aiohttp import web
 
 from . import variants as V
 from .context import ACTOR
-from .crm import LIST_MAX, NO_PIN, CrmError, seal_text, unseal_text
-from .crm_push import COLD, MARKS, NOREPLY
+from .crm import LIST_MAX, NO_PIN, SHIFT_ACTS, CrmError, seal_text, unseal_text
+from .crm_push import COLD, MARKS, NOREPLY, REPEAT_MAX, WAITS
 from .timeutil import day_start
 
 log = logging.getLogger("door")
@@ -53,8 +53,26 @@ BUSY_WAIT = 3600                   # vaqti kelganda shu akkauntda boshqa Push ke
 MAX_BODY = 64 * 1024
 TEXT_MAX = 4000
 PERIODS = ("today", "yesterday", "week", "older", "all")
-LISTS = ("all", "cold", "noreply_today")             # + «status:N»
-ACTIONS = ("push", "text")
+LISTS = ("all", "cold", "noreply_today", "waiting")  # + «status:N»
+ACTIONS = ("push", "text", "shift")
+# ⏸ smena (egasi, 2026-12-22: «AI'ga "10 daqiqadan keyin yarim soatga pauza ol" yoki "ertalab 9 da smenani boshla"
+# deyishim mumkin»): CRM'dagi «Начать смену / Пауза / Продолжить / Закончить» tugmalari bilan bir xil
+SHIFT_OPS = ("pause", "resume", "start", "end")
+SHIFT_UZ = {"pause": "⏸ CRM'da pauza (tanaffus)", "resume": "▶️ Smenani davom ettirish", "start": "▶️ Smenani boshlash",
+            "end": "⏹ Smenani tugatish"}
+SHIFT_NOW_UZ = {"on": "▶️ ishda", "paused": "⏸ pauzada", "off": "⏹ smena yo'q"}
+PAUSE_MAX_MIN = 12 * 60            # «N daqiqaga pauza» — eng ko'pi
+# 📱 AI uchun to'liq imkoniyat (egasi, 2026-12-22: «AI'ga ish buyursam "botda yo'q ekan" demasin; lekin mening
+# ekranimda katta menyu bo'lib tugmalar terilib turmasin»). Hammasi faqat shu eshikda; o'zgartiradigan har ish — bitta ✅.
+ACTIONS += ("template", "settings", "push_new", "push_current", "push_archive", "dojim")
+INSTANT = ("settings", "push_new", "push_current", "push_archive", "dojim")   # ✅ bosilganda darhol, chatga xabarsiz
+SPEED_UZ = {"slow": "🐢 sekin", "normal": "🚶 o'rtacha", "fast": "🏃 tez"}
+DRIP_UZ = {"": "hammasi birdan", "5/5": "5 daqiqada 5 ta", "7/10": "10 daqiqada 7 ta", "8/10": "10 daqiqada 8 ta"}
+PERIOD_DAYS = (0, 7, 14, 30, 60)   # 0 — hamma davr
+SET_UZ = {"limit": "🔢 Bir martada (soni)", "speed": "⚡ Tezlik", "drip": "⏱ Bo'lib yuborish",
+          "idle_minutes": "⏳ Jim turgan (daqiqa)", "repeat_minutes": "🔁 Takror (daqiqa)", "period_days": "🗓 Davr (kun)",
+          "range": "🗓 Sana oralig'i", "chain": "⛓ Zanjir", "cold_after": "🧊 Javobsiz (Push soni)",
+          "statuses": "🏷 Kimlarga (statuslar)"}
 FAR = 1 << 62
 
 PERIOD_UZ = {"today": "bugun yozganlar", "yesterday": "kecha yozganlar", "week": "oxirgi 7 kunda yozganlar",
@@ -219,8 +237,29 @@ class Door:
             raise Fail("bad_request", "So'rov noto'g'ri")
         action = b.get("action")
         if action not in ACTIONS:
-            raise Fail("bad_request", "Nima qilish kerakligi noma'lum (push yoki text)")
+            raise Fail("bad_request", "Nima qilish kerakligi noma'lum (push, text yoki shift)")
         spec: dict = {"action": action}
+        if action == "shift":
+            op = b.get("op")
+            if op not in SHIFT_OPS:
+                raise Fail("bad_request", "Smena bilan nima qilish noma'lum (pause, resume, start yoki end)")
+            spec["op"] = op
+            minutes = b.get("minutes")
+            if minutes is not None:
+                if op != "pause":
+                    raise Fail("bad_request", "Daqiqalar faqat pauza uchun")
+                try:
+                    minutes = int(minutes)
+                except (TypeError, ValueError):
+                    raise Fail("bad_request", "Pauza daqiqasi noto'g'ri") from None
+                if not 1 <= minutes <= PAUSE_MAX_MIN:
+                    raise Fail("bad_request", f"Pauza 1 daqiqadan {PAUSE_MAX_MIN // 60} soatgacha")
+                spec["minutes"] = minutes
+            spec["at"] = self._at(b.get("at"))
+            spec["limit"] = 0
+            return spec
+        if action in INSTANT:
+            return self._parse_instant(action, b, uid, spec)
         if action == "push":
             try:
                 pid = int(b.get("push_no"))
@@ -232,6 +271,11 @@ class Door:
             if not self.cp.tpl(pid, self.cp.account(uid)):
                 raise Fail("bad_push", f"{pid}-Push sizning CRM'ingizda hali yo'q — botda 📣 Push'ni bir marta oching")
             spec["push_id"] = pid
+        elif action == "template":
+            tid = b.get("template_id")
+            if not isinstance(tid, (str, int)) or not str(tid).strip() or len(str(tid)) > 64:
+                raise Fail("bad_template", "Qaysi shablon ekani aytilmagan — /templates ro'yxatidan template_id")
+            spec["tpl_id"] = str(tid).strip()
         else:
             text = b.get("text")
             if not isinstance(text, str) or not text.strip():
@@ -293,6 +337,8 @@ class Door:
                 o["lo"], o["hi"] = win
         if spec["action"] == "push":
             o["push_id"] = spec["push_id"]
+        elif spec["action"] == "template":
+            o["tpl"] = spec["tpl"]
         else:
             o["text"] = V.build(spec["text"])
         return o
@@ -313,6 +359,8 @@ class Door:
             out[COLD] = "🧊"
         if "noreply_today" in lists:
             out[NOREPLY] = "📭"
+        if "waiting" in lists:
+            out[WAITS] = "💬"
         return out
 
     def _session(self, uid: int):
@@ -330,12 +378,21 @@ class Door:
         self._clean()
         spec = self.parse(b, uid)
         acc, sess = self._session(uid)
+        if spec["action"] == "shift":
+            return await self._plan_shift(uid, device, spec, sess)
+        if spec["action"] in INSTANT:
+            return await self._plan_instant(uid, device, spec, sess)
         tok = NO_PIN.set(True)                               # karta PIN kutib qolmasin
         try:
+            if spec["action"] == "template":                 # 📎 CRM katalogidan (nomi faqat kartada, saqlanmaydi)
+                spec["tpl"], spec["_title"] = await self._find_tpl(sess, spec["tpl_id"])
             sts = None if spec.get("codes") else await self._statuses(sess, spec["lists"])
             o = self.ovr(spec, sts)
             aud = await self.cp._audience(sess, acc, "apk", spec.get("push_id", 0), o)
         except CrmError as exc:
+            if await sess.shift() == "paused":
+                raise Fail("shift_paused", "Siz CRM'da pauzadasiz (tanaffus) — avval smenani davom ettiring, keyin "
+                                           "Push ketadi", 409) from None
             raise Fail("no_crm", f"CRM javob bermadi: {str(exc)[:120]}", 502) from None
         finally:
             NO_PIN.reset(tok)
@@ -348,7 +405,7 @@ class Door:
                    "waiting": st["waiting"], "gone": st["gone"] + st["refused"],
                    "got_before": st["got_before"] + st["done"], "cold": st["cold"] + st["warm"],
                    "period": st["window"], "missing": st["missing"], "replied": st.get("replied", 0),
-                   "not_pushed_today": st.get("unpushed", 0)}
+                   "not_pushed_today": st.get("unpushed", 0), "not_waiting": st.get("not_waiting", 0)}
         plan_id = secrets.token_urlsafe(12)
         self.plans[plan_id] = {"uid": uid, "device": device, "spec": spec, "exp": self.clock() + PLAN_TTL}
         lines = self.card_lines(spec, len(aud["items"]), aud["pool"], skipped, later)
@@ -357,7 +414,36 @@ class Door:
                          "skipped": skipped, "when": self._iso(spec["at"]), "rebuilt_at_send": later,
                          "lines": lines}}
 
+    async def _plan_shift(self, uid: int, device: str, spec: dict, sess) -> dict:
+        """⏸ smena kartasi: nima, qachon, CRM'da hozir qanday. Lidlar va yozishmalar o'qilmaydi."""
+        tok = NO_PIN.set(True)
+        try:
+            now_state = await sess.shift()
+        finally:
+            NO_PIN.reset(tok)
+        later = spec["at"] > int(self.clock()) + 60
+        lines = [f"🕘 {self.when_text(spec['at'])}", self.what_text(spec)]
+        if now_state:
+            lines.append("CRM'da hozir: " + SHIFT_NOW_UZ[now_state])
+        plan_id = secrets.token_urlsafe(12)
+        self.plans[plan_id] = {"uid": uid, "device": device, "spec": spec, "exp": self.clock() + PLAN_TTL}
+        return {"plan_id": plan_id, "expires_in": PLAN_TTL,
+                "card": {"count": 0, "codes": [], "skipped": {}, "when": self._iso(spec["at"]),
+                         "rebuilt_at_send": later, "shift_now": now_state or None, "lines": lines}}
+
     def what_text(self, spec: dict) -> str:
+        if spec["action"] == "shift":
+            out = SHIFT_UZ[spec["op"]]
+            if spec.get("minutes"):
+                m = spec["minutes"]
+                back = datetime.fromtimestamp(spec["at"] + m * 60, self.ctx.tz).strftime("%H:%M")
+                dur = f"{m // 60} soat" + (f" {m % 60} daqiqa" if m % 60 else "") if m >= 60 else f"{m} daqiqa"
+                out += f" — {dur}ga, {back} da o'zi davom etadi"
+            return out
+        if spec["action"] == "template":
+            t = spec.get("tpl") or {}
+            return "📎 Shablon · " + KIND_UZ.get(t.get("kind", ""), t.get("kind", "")) + \
+                (f" «{spec['_title']}»" if spec.get("_title") else "")
         if spec["action"] == "push":
             p = self.cp.get(spec["push_id"])
             kind = KIND_UZ.get(p["kind"], p["kind"]) if p is not None else ""
@@ -377,6 +463,8 @@ class Door:
             parts.append("🧊 faqat javob bermaganlar")
         if NOREPLY in sts:
             parts.append("📭 faqat bugun Push olib javob bermaganlar")
+        if WAITS in sts:
+            parts.append("💬 faqat javob kutayotganlar (CRM «Ждут ответа»)")
         per = spec.get("period")
         if per:
             win = self.window(per, spec["at"])
@@ -384,7 +472,7 @@ class Door:
             if per == "yesterday":
                 label += f" ({datetime.fromtimestamp(win[0], self.ctx.tz):%d.%m})"
             parts.append(label)
-        elif NOREPLY not in sts:
+        elif NOREPLY not in sts and WAITS not in sts:
             parts.append("🗓 davr — Push sozlamangizdagidek")
         return " · ".join(parts)
 
@@ -396,7 +484,8 @@ class Door:
                                                         ("gone", "chatni o'chirgan"), ("got_before", "oldin olgan"),
                                                         ("cold", "🧊"), ("period", "davrdan tashqari"),
                                                         ("replied", "Push'dan keyin yozishgan"),
-                                                        ("not_pushed_today", "bugun Push olmagan"))
+                                                        ("not_pushed_today", "bugun Push olmagan"),
+                                                        ("not_waiting", "javob kutmayapti"))
               if skipped.get(k)]
         if sk:
             lines.append("O'tkaziladi: " + " · ".join(sk))
@@ -414,9 +503,11 @@ class Door:
             raise Fail("expired_plan", "Karta eskirdi — buyruqni qaytadan bering", 410)
         self.plans.pop(plan_id, None)
         spec = p["spec"]
+        if spec["action"] in INSTANT:                        # darhol — ish ro'yxatiga ham, chatga ham yozilmaydi
+            return self._apply_now(uid, spec)
         now = int(self.clock())
-        body = {k: spec[k] for k in ("action", "push_id", "text", "codes", "lists", "sts", "period", "limit", "at")
-                if k in spec}
+        body = {k: spec[k] for k in ("action", "push_id", "text", "codes", "lists", "sts", "period", "limit", "at",
+                                     "op", "minutes", "tpl") if k in spec}
         job_id = int(self.db.run(
             "INSERT INTO door_jobs(uid, device, action, push_id, spec, at_ts, created_ts) VALUES(?,?,?,?,?,?,?)",
             (uid, device, spec["action"], spec.get("push_id", 0), seal_text(json.dumps(body, ensure_ascii=False)),
@@ -426,6 +517,8 @@ class Door:
 
     def job_json(self, job) -> dict:
         res = {"job_id": str(job["id"]), "action": job["action"], "push_no": job["push_id"] or None,
+               **({"op": self.spec(job).get("op"), "minutes": self.spec(job).get("minutes")}
+                  if job["action"] == "shift" else {}),
                "when": self._iso(job["at_ts"]), "status": job["status"],
                "result": {"sent": job["sent"], "skipped": job["skipped"], "errors": job["errors"]},
                "note": "" if job["note"] == "cancel" else job["note"]}
@@ -476,7 +569,8 @@ class Door:
             name = re.sub(r" · \d+/\d+$", "", push_name(self.ctx, p) or "")   # 🎲 «… · 1/3» — raqamisiz
             pushes.append({"no": p["id"], "kind": p["kind"], "variants": cp.nvars(p), "title": name})
         lists = [{"key": "all", "title": "Hamma lidlar"}, {"key": "cold", "title": "🧊 Javob bermaganlar"},
-                 {"key": "noreply_today", "title": "📭 Bugun Push olib javob bermaganlar"}]
+                 {"key": "noreply_today", "title": "📭 Bugun Push olib javob bermaganlar"},
+                 {"key": "waiting", "title": "💬 Javob kutayotganlar (CRM «Ждут ответа»)"}]
         lists += [{"key": f"status:{v}", "title": n} for v, n in sts if v]
         return {"pushes": pushes, "lists": lists, "periods": list(PERIODS),
                 "soni": min(cp.limit() or MAX_LIMIT, MAX_LIMIT)}
@@ -493,6 +587,368 @@ class Door:
         if need:
             out["crm"]["message"] = need.removeprefix("⚠️ ")
         return out
+
+    # ------------------------------------------------------------ 📱 AI uchun qo'shimcha (egasi, 2026-12-22)
+    async def _find_tpl(self, sess, tid: str) -> tuple[dict, str]:
+        """📎 CRM katalogidan shablon -> ({id, kind, texts}, nomi). Nomi faqat kartaga — bazaga yozilmaydi."""
+        items, _f = await sess.catalog()
+        t = next((x for x in items if x["id"] == tid), None)
+        if t is None:
+            raise Fail("bad_template", "CRM'da bunday shablon yo'q — /templates ro'yxatiga qarang")
+        texts = (t["kind"] != "voice" and bool((t["ru"] or t["uz"]).strip())) or bool(t.get("ptexts"))
+        return {"id": t["id"], "kind": t["kind"], "texts": bool(texts)}, t["title"]
+
+    def _push_of(self, b: dict):
+        try:
+            pid = int(b.get("push_no"))
+        except (TypeError, ValueError):
+            raise Fail("bad_push", "Qaysi Push ekani aytilmagan") from None
+        p = self.cp.get(pid)
+        if p is None or p["archived"]:
+            raise Fail("bad_push", f"{pid}-Push yo'q — /catalog ro'yxatiga qarang")
+        return p
+
+    def _parse_instant(self, action: str, b: dict, uid: int, spec: dict) -> dict:
+        """✅ bosilganda darhol bajariladigan ishlar: sozlamalar, ➕ Push, hozirgi Push, 🗄, ⏱ qoidani yoqish/o'chirish."""
+        spec["at"] = int(self.clock())
+        spec["limit"] = 0
+        if action == "settings":
+            raw = b.get("set")
+            if not isinstance(raw, dict) or not raw:
+                raise Fail("bad_request", "Qaysi sozlama o'zgarishi aytilmagan («set»)")
+            out: dict = {}
+            for k, v in raw.items():
+                if k not in SET_UZ:
+                    raise Fail("bad_request", f"Bunday sozlama yo'q: {str(k)[:40]}")
+                out[k] = self._set_value(k, v)
+            spec["set"] = out
+        elif action == "push_new":
+            text = b.get("text")
+            if not isinstance(text, str) or not text.strip():
+                raise Fail("bad_request", "Push matni yo'q")
+            if len(text) > TEXT_MAX:
+                raise Fail("bad_request", f"Matn juda uzun — {TEXT_MAX} belgigacha")
+            if not V.build(text):
+                raise Fail("bad_request", "Matndan birorta ham variant chiqmadi")
+            spec["text"] = text
+        elif action in ("push_current", "push_archive"):
+            spec["push_id"] = self._push_of(b)["id"]
+        elif action == "dojim":
+            try:
+                rid = int(b.get("rule_id"))
+            except (TypeError, ValueError):
+                raise Fail("bad_request", "Qaysi ⏱ qoida ekani aytilmagan («rule_id»)") from None
+            if not isinstance(b.get("on"), bool):
+                raise Fail("bad_request", "«on» — true (yoqish) yoki false (o'chirish)")
+            row = self.db.one("SELECT id FROM dojim_rules WHERE id=? AND acc_id=?", (rid, self.cp.account(uid)))
+            if row is None:
+                raise Fail("not_found", "Bunday ⏱ Avto-dojim qoidasi yo'q — /state ro'yxatiga qarang", 404)
+            spec["rule_id"], spec["on"] = rid, b["on"]
+        return spec
+
+    @staticmethod
+    def _int(v, lo: int, hi: int, what: str) -> int:
+        if isinstance(v, bool):
+            raise Fail("bad_request", f"{what}: son kerak")
+        try:
+            n = int(v)
+        except (TypeError, ValueError):
+            raise Fail("bad_request", f"{what}: son kerak") from None
+        if not lo <= n <= hi:
+            raise Fail("bad_request", f"{what}: {lo} dan {hi} gacha")
+        return n
+
+    def _set_value(self, k: str, v):
+        if k == "limit":
+            return self._int(v, 0, 5000, "Soni")
+        if k == "speed":
+            if v not in SPEED_UZ:
+                raise Fail("bad_request", "Tezlik: slow, normal yoki fast")
+            return v
+        if k == "drip":
+            v = "" if v in (None, 0, "0") else v
+            if v not in DRIP_UZ:
+                raise Fail("bad_request", "Bo'lib yuborish: \"\" (birdan), \"5/5\", \"7/10\" yoki \"8/10\"")
+            return v
+        if k == "idle_minutes":
+            return self._int(v, 0, 7 * 24 * 60, "Jim turgan")
+        if k == "repeat_minutes":
+            return self._int(v, 0, REPEAT_MAX, "Takror")
+        if k == "period_days":
+            n = self._int(v, 0, 60, "Davr")
+            if n not in PERIOD_DAYS:
+                raise Fail("bad_request", "Davr: 0 (hammasi), 7, 14, 30 yoki 60 kun")
+            return n
+        if k == "range":
+            if not isinstance(v, dict):
+                raise Fail("bad_request", "Sana oralig'i: {\"from\": \"2026-12-01\", \"to\": \"2026-12-20\"}")
+            try:
+                a = date.fromisoformat(str(v.get("from")))
+                b = date.fromisoformat(str(v["to"])) if v.get("to") else None
+            except (ValueError, TypeError):
+                raise Fail("bad_request", "Sana noto'g'ri — YYYY-MM-DD") from None
+            if b is not None and b < a:
+                raise Fail("bad_request", "Sana oralig'i teskari")
+            return {"from": a.isoformat(), "to": b.isoformat() if b else ""}
+        if k == "chain":
+            if not isinstance(v, bool):
+                raise Fail("bad_request", "Zanjir: true yoki false")
+            return v
+        if k == "cold_after":
+            return self._int(v, 1, 20, "Javobsiz")
+        # statuses
+        if not isinstance(v, list) or len(v) > 30 or not all(isinstance(x, str) for x in v):
+            raise Fail("bad_request", "Statuslar — ro'yxat: [\"all\"], [\"cold\"], [\"status:N\", ...]")
+        for x in v:
+            if x not in LISTS and not (x.startswith("status:") and len(x) > 7):
+                raise Fail("bad_list", f"Bunday ro'yxat yo'q: {x[:40]}")
+        return list(dict.fromkeys(v))
+
+    def settings_now(self) -> dict:
+        """Hozirgi Push sozlamalari (shu sherikniki) — botdagi ⚙️ Push sozlamalari bilan bir xil."""
+        cp, pf = self.cp, self.cp.prefs
+        sts = cp.statuses()
+        keys = {COLD: "cold", NOREPLY: "noreply_today", WAITS: "waiting"}
+        return {"limit": cp.limit(), "speed": pf.get("push_speed") if pf.get("push_speed") in SPEED_UZ else "normal",
+                "drip": pf.get("push_drip") or "", "idle_minutes": max(0, pf.get_int("push_idle_minutes")),
+                "repeat_minutes": cp.repeat_minutes(), "period_days": pf.get_int("push_days"),
+                "range": ({"from": pf.get("push_range_from"), "to": pf.get("push_range_to") or ""}
+                          if pf.get("push_range_from") else None),
+                "chain": cp.chain_on(), "cold_after": cp.cold_after(),
+                "statuses": [{"key": keys.get(v, f"status:{v}"), "title": n} for v, n in sts.items()]}
+
+    def _set_text(self, k: str, v) -> str:
+        if k == "limit":
+            return "hammasiga" if not v else f"{v} ta"
+        if k == "speed":
+            return SPEED_UZ.get(v, v)
+        if k == "drip":
+            return DRIP_UZ.get(v, v)
+        if k in ("idle_minutes", "repeat_minutes"):
+            return "cheklovsiz" if not v and k == "repeat_minutes" else f"{v} daqiqa"
+        if k == "period_days":
+            return "hamma davr" if not v else f"{v} kun"
+        if k == "range":
+            return "—" if not v else f"{v['from']} — {v['to'] or 'bugungacha'}"
+        if k == "chain":
+            return "✅ yoqilgan" if v else "o'chiq"
+        if k == "cold_after":
+            return f"{v} ta Push"
+        names = [x["title"] if isinstance(x, dict) else str(x) for x in (v or [])]
+        return ", ".join(names) if names else "hamma lidlar"
+
+    async def _plan_instant(self, uid: int, device: str, spec: dict, sess) -> dict:
+        a = spec["action"]
+        cp = self.cp
+        lines: list[str] = []
+        if a == "settings":
+            now = self.settings_now()
+            if "statuses" in spec["set"]:
+                keys = spec["set"]["statuses"]
+                tok = NO_PIN.set(True)
+                try:
+                    d = {} if keys in ([], ["all"]) else await self._statuses(sess, [k for k in keys if k != "all"])
+                except CrmError as exc:
+                    raise Fail("no_crm", f"CRM javob bermadi: {str(exc)[:120]}", 502) from None
+                finally:
+                    NO_PIN.reset(tok)
+                spec["set"]["statuses"] = d
+            lines.append("⚙️ Push sozlamasi o'zgaradi (faqat sizniki):")
+            for k, v in spec["set"].items():
+                new = [{"title": n} for n in v.values()] if k == "statuses" else v
+                lines.append(f"{SET_UZ[k]}: {self._set_text(k, now.get(k))} → <b>{self._set_text(k, new)}</b>")
+        elif a == "push_new":
+            texts = V.build(spec["text"])
+            nid = (self.db.scalar("SELECT COALESCE(MAX(id), 0) FROM crm_pushes") or 0) + 1
+            lines.append(f"➕ Yangi Push №{nid} (✏️ matn) — CRM'ga qo'shiladi, nomini bot o'zi beradi")
+            lines.append(f"🎲 {len(texts)} xil matn — har lidga tasodifiy biri" if len(texts) > 1 else
+                         "✏️ Bitta matn — hamma lidga bir xil")
+            lines += [f"{k}) {t[:140]}{'…' if len(t) > 140 else ''}" for k, t in enumerate(texts[:3], 1)]
+            lines.append("⛓ Zanjirning oxiriga qo'shiladi" if cp.chain_on() else "📚 Hozirgi Push bo'ladi")
+        elif a == "push_current":
+            cur = cp.current()
+            lines.append(f"📚 Hozirgi Push: {('№' + str(cur['id'])) if cur is not None else '—'} → "
+                         f"<b>№{spec['push_id']}</b>")
+            if cp.chain_on():
+                lines.append("⚠️ ⛓ Zanjir yoqilgan — har lid navbatdagisini oladi; hozirgi Push zanjir o'chsa ishlaydi")
+        elif a == "push_archive":
+            lines.append(f"🗄 №{spec['push_id']} ro'yxatdan olinadi (CRM'dagi shabloni qoladi, olganlar soni saqlanadi)")
+        elif a == "dojim":
+            row = self.db.one("SELECT trig, off FROM dojim_rules WHERE id=?", (spec["rule_id"],))
+            trig = (row["trig"] or "").split("\n")[0][:60] if row is not None else ""
+            lines.append(f"⏱ Avto-dojim qoidasi №{spec['rule_id']} «{trig}»: "
+                         + ("<b>yoqiladi</b>" if spec["on"] else "<b>o'chiriladi</b>")
+                         + (" (hozir ham shunday)" if row is not None and bool(row["off"]) != spec["on"] else ""))
+        lines = [re.sub(r"</?b>", "", x) for x in lines]   # karta — oddiy matn (boshqa kartalar kabi)
+        plan_id = secrets.token_urlsafe(12)
+        self.plans[plan_id] = {"uid": uid, "device": device, "spec": spec, "exp": self.clock() + PLAN_TTL}
+        return {"plan_id": plan_id, "expires_in": PLAN_TTL,
+                "card": {"count": 0, "codes": [], "skipped": {}, "when": self._iso(spec["at"]), "rebuilt_at_send": False,
+                         "instant": True, "lines": lines}}
+
+    def _apply_now(self, uid: int, spec: dict) -> dict:
+        a, cp, pf = spec["action"], self.cp, self.cp.prefs
+        res: dict = {}
+        if a == "settings":
+            st = spec["set"]
+            m = {"limit": "push_limit", "idle_minutes": "push_idle_minutes", "repeat_minutes": "push_repeat_minutes",
+                 "cold_after": "crm_cold_after", "speed": "push_speed", "drip": "push_drip"}
+            for k, v in st.items():
+                if k in m:
+                    pf.set(m[k], str(v))
+                elif k == "period_days":
+                    pf.set("push_range_from", "")
+                    pf.set("push_range_to", "")
+                    pf.set("push_days", str(v))
+                elif k == "range":
+                    pf.set("push_range_from", v["from"])
+                    pf.set("push_range_to", v["to"])
+                    pf.set("push_days", "0")
+                elif k == "chain":
+                    pf.set("crm_chain", "1" if v else "0")
+                elif k == "statuses":
+                    cp.set_statuses(v)
+            res["settings"] = self.settings_now()
+        elif a == "push_new":
+            from .panel_crm import start_push
+            from .context import user_lang
+            pid = start_push(self.ctx, uid, uid, user_lang(self.db, uid),
+                             {"kind": "text", "text": spec["text"], "data": b"", "mime": "", "name": ""})
+            res["push_no"] = pid
+            res["message"] = "CRM'ga qo'shilmoqda — bir necha soniyada tayyor (/catalog'da ko'rinadi)"
+        elif a == "push_current":
+            cp.set_current(spec["push_id"])
+            res["push_no"] = spec["push_id"]
+        elif a == "push_archive":
+            cp.archive(spec["push_id"])
+            res["push_no"] = spec["push_id"]
+        elif a == "dojim":
+            self.db.run("UPDATE dojim_rules SET off=? WHERE id=? AND acc_id=?",
+                        (0 if spec["on"] else 1, spec["rule_id"], cp.account(uid)))
+            res["rule_id"], res["on"] = spec["rule_id"], spec["on"]
+        log.info("📱 AI: %s bajarildi", a)
+        return {"job_id": None, "status": "done", "result": res}
+
+    async def state(self, uid: int) -> dict:
+        """Hozir nima bo'lyapti: smena, ketayotgan Push, hozirgi Push, sozlamalar, 🩺, ⏱ qoidalar, ⏰ rejalar.
+        Lid yozishmalari o'qilmaydi."""
+        cp = self.cp
+        acc = cp.account(uid)
+        cur = cp.current()
+        out: dict = {"shift": None, "running": None, "current_push": cur["id"] if cur is not None else None,
+                     "settings": self.settings_now(), "jobs_pending": self.pending(uid), "watch": None, "dojim": []}
+        run = cp._runs.get(acc)
+        if run is not None:
+            out["running"] = {"progress": run.get("progress", ""), "job_id": str(self.active[acc])
+                              if acc in self.active else None}
+        if self.db.get("crm_bot") and self.ctx.crm is not None and not cp.unset(uid) \
+                and self.ctx.crm.client_of(acc) is not None:
+            tok = NO_PIN.set(True)
+            try:
+                out["shift"] = await asyncio.wait_for(self.ctx.crm.session(acc).shift(), 20) or None
+            except Exception:
+                pass
+            finally:
+                NO_PIN.reset(tok)
+        w = getattr(getattr(self.ctx, "crm_watch", None), "last", None)
+        if w is not None:
+            out["watch"] = {"when": self._iso(w["ts"]), "ok": w["ok"], "note": w.get("note") or "",
+                            "problems": [u for _k, u, _r in w.get("problems") or []]}
+        for r in self.db.all("SELECT id, trig, d1_lo, d1_hi, tpl_kind, text2, d2, off FROM dojim_rules "
+                             "WHERE acc_id=? ORDER BY id", (acc,)):
+            out["dojim"].append({"rule_id": r["id"], "on": not r["off"], "trigger": r["trig"] or "",
+                                 "wait_minutes": [r["d1_lo"], r["d1_hi"]], "template_kind": r["tpl_kind"] or "",
+                                 "second_text": bool(r["text2"]), "second_after_minutes": r["d2"]})
+        return out
+
+    async def leads(self, uid: int) -> dict:
+        """🔄 Lidlar — botdagi «🔄 Lidlar» bilan bir xil hisob. Faqat sonlar va lid kodlari, ism va yozishma yo'q."""
+        acc, _sess = self._session(uid)
+        tok = NO_PIN.set(True)
+        try:
+            v = await asyncio.wait_for(self.cp.rescan(acc), 120)
+        except (CrmError, asyncio.TimeoutError) as exc:
+            raise Fail("no_crm", f"CRM javob bermadi: {str(exc)[:120] if isinstance(exc, CrmError) else 'vaqt tugadi'}",
+                       502) from None
+        finally:
+            NO_PIN.reset(tok)
+        st = v["stat"]
+        return {"active": v["active"], "archived": v["archived"], "fd_out": v["fd_out"],
+                "by_status": [{"title": n, "count": c} for n, c in v["by_status"]],
+                "new_today_codes": [c for c in v["new_codes"] if c], "cover_codes": [c for c in v["cover_codes"] if c],
+                "pushed_today": v["pushed_today"], "ready_for_push": v["ready"], "current_push": v["push"] or None,
+                "skipped": {"fd": st["fd"], "new_today": st["new"], "waiting": st["waiting"],
+                            "recent": st["busy"] + st["repeated"], "gone": st["gone"] + st["refused"],
+                            "got_before": st["got_before"] + st["done"], "cold": st["cold"] + st["warm"],
+                            "period": st["window"]}}
+
+    async def templates(self, uid: int) -> dict:
+        """📎 CRM'dagi hamma shablon (xodim chatdan «📎 → Шаблоны» ochganda ko'radigani). Nomlar CRM'dan — bazaga
+        yozilmaydi; fayl va matnlar berilmaydi."""
+        _acc, sess = self._session(uid)
+        tok = NO_PIN.set(True)
+        try:
+            items, folders = await asyncio.wait_for(sess.catalog(), 60)
+        except (CrmError, asyncio.TimeoutError) as exc:
+            raise Fail("no_crm", f"CRM javob bermadi: {str(exc)[:120] if isinstance(exc, CrmError) else 'vaqt tugadi'}",
+                       502) from None
+        finally:
+            NO_PIN.reset(tok)
+        return {"folders": folders,
+                "templates": [{"template_id": t["id"], "title": t["title"], "kind": t["kind"], "folder": t["folder"],
+                               "scope": t["scope"]} for t in items]}
+
+    def stop_now(self, uid: int) -> dict:
+        acc = self.cp.account(uid)
+        if acc not in self.cp._runs:
+            return {"stopped": False, "message": "Hozir Push ketmayapti"}
+        jid = self.active.get(acc)
+        if jid is not None:
+            self.db.run("UPDATE door_jobs SET note='cancel' WHERE id=?", (jid,))
+        self.cp.stop(acc)
+        return {"stopped": True, "message": "Push shu lidda to'xtaydi"}
+
+    async def check_now(self, uid: int) -> dict:
+        self._session(uid)
+        w = getattr(self.ctx, "crm_watch", None)
+        if w is None:
+            raise Fail("server", "🩺 CRM nazorati ishlamayapti", 503)
+        res = await asyncio.wait_for(w.check(), 120)
+        return {"when": self._iso(res["ts"]), "ok": res["ok"], "note": res.get("note") or "",
+                "problems": [u for _k, u, _r in res.get("problems") or []]}
+
+    def caps(self) -> dict:
+        """AI uchun to'liq ro'yxat: bot nima qila oladi va qanday so'raladi (egasi: «"botda yo'q ekan" demasin»)."""
+        who = {"codes": "[\"4821\", ...] — aniq lidlar", "lists": "[\"all\" | \"cold\" | \"noreply_today\" | "
+               "\"waiting\" | \"status:N\"]", "period": "today | yesterday | week | older | all"}
+        return {
+            "rules": ["Bot lid yozishmalarini hech qachon o'qimaydi — faqat kodlar, statuslar, vaqtlar va sonlar",
+                      "Matnni egasi yozadi — bot uni o'zgartirmasdan yuboradi ({a|b}, «---», «1) 2)» — variantlar)",
+                      "O'zgartiradigan har ish: POST /plan → egasiga karta → bitta ✅ → POST /confirm",
+                      "FD'dagi lidga va bugun RD'ga o'tgan yangi lidga hech narsa ketmaydi (stavka)",
+                      "CRM'da pauza bo'lsa Push kutadi; smena buyrug'i bilan davom ettirsa bo'ladi"],
+            "read": {"GET /me": "kim, CRM ulanganmi, soni", "GET /state": "smena, ketayotgan Push, sozlamalar, 🩺, ⏱ "
+                     "qoidalar", "GET /catalog": "📚 Push'lar va ro'yxatlar (statuslar)", "GET /templates":
+                     "📎 CRM'dagi hamma shablon (template_id)", "GET /leads": "🔄 lidlar hisobi (sonlar va kodlar)",
+                     "GET /jobs": "⏰ rejalar va natijalar", "GET /stats?day=YYYY-MM-DD": "kunlik natija"},
+            "now": {"POST /stop": "ketayotgan Push'ni to'xtatish", "POST /check": "🩺 CRM'ni hozir tekshirish",
+                    "DELETE /jobs/{id}": "rejani bekor qilish / ketayotganini to'xtatish"},
+            "plan": {
+                "push": {"push_no": "№", "who": who, "limit": "soni", "at": "ISO vaqt (bo'lmasa — hozir)"},
+                "text": {"text": "egasining matni", "who": who, "limit": "soni", "at": "ISO vaqt"},
+                "template": {"template_id": "/templates'dan", "who": who, "limit": "soni", "at": "ISO vaqt"},
+                "shift": {"op": "pause | resume | start | end", "minutes": "faqat pause: N daqiqadan keyin o'zi davom",
+                          "at": "ISO vaqt"},
+                "settings": {"set": {k: SET_UZ[k] for k in SET_UZ}, "values": {
+                    "limit": "0–5000 (0 — hammasiga)", "speed": "slow | normal | fast",
+                    "drip": "\"\" | \"5/5\" | \"7/10\" | \"8/10\"", "idle_minutes": "0–10080",
+                    "repeat_minutes": f"0–{REPEAT_MAX}", "period_days": "0 | 7 | 14 | 30 | 60",
+                    "range": "{\"from\": \"YYYY-MM-DD\", \"to\": \"YYYY-MM-DD\"}", "chain": "true | false",
+                    "cold_after": "1–20", "statuses": "[\"all\"] | [\"cold\", \"status:N\", ...]"}},
+                "push_new": {"text": "egasining matni (variantlar bo'lishi mumkin) — nomini bot beradi"},
+                "push_current": {"push_no": "№"}, "push_archive": {"push_no": "№"},
+                "dojim": {"rule_id": "/state'dan", "on": "true | false"}},
+        }
 
     # ------------------------------------------------------------ HTTP
     def auth(self, request) -> dict:
@@ -612,6 +1068,30 @@ class Door:
             dev = self.auth(request)
             return web.json_response(self.stats(dev["uid"], request.query.get("day")))
 
+        async def h_caps(request):
+            self.auth(request)
+            return web.json_response(self.caps())
+
+        async def h_state(request):
+            dev = self.auth(request)
+            return web.json_response(await self.state(dev["uid"]))
+
+        async def h_leads(request):
+            dev = self.auth(request)
+            return web.json_response(await self.leads(dev["uid"]))
+
+        async def h_templates(request):
+            dev = self.auth(request)
+            return web.json_response(await self.templates(dev["uid"]))
+
+        async def h_stop(request):
+            dev = self.auth(request)
+            return web.json_response(self.stop_now(dev["uid"]))
+
+        async def h_check(request):
+            dev = self.auth(request)
+            return web.json_response(await self.check_now(dev["uid"]))
+
         app = web.Application(middlewares=[errors], client_max_size=MAX_BODY)
         app.router.add_post(f"{API}/pair", h_pair)
         app.router.add_get(f"{API}/me", h_me)
@@ -621,6 +1101,12 @@ class Door:
         app.router.add_get(f"{API}/jobs", h_jobs)
         app.router.add_delete(f"{API}/jobs/{{job_id}}", h_cancel)
         app.router.add_get(f"{API}/stats", h_stats)
+        app.router.add_get(f"{API}/caps", h_caps)
+        app.router.add_get(f"{API}/state", h_state)
+        app.router.add_get(f"{API}/leads", h_leads)
+        app.router.add_get(f"{API}/templates", h_templates)
+        app.router.add_post(f"{API}/stop", h_stop)
+        app.router.add_post(f"{API}/check", h_check)
         return app
 
     # ------------------------------------------------------------ ⏰ vaqti kelganda bajarish
@@ -684,6 +1170,9 @@ class Door:
         from .context import user_lang
         lang = user_lang(self.db, uid)
         r = Req(uid=uid, chat_id=uid, level="full", lang=lang)
+        if job["action"] == "shift":
+            return await self._run_shift(job, spec, acc, lambda a: pin_asker(self.ctx, uid, uid, lang,
+                                                                             _acc_name(self.ctx, r, a)))
         res: dict = {"error": "busy"}
         waited = 0
         async with self.locks.setdefault(acc, asyncio.Lock()):   # bitta akkauntda — bittadan
@@ -722,6 +1211,36 @@ class Door:
         self._done(job, status, sent=v["sent"], skipped=v.get("skipped", 0) + v.get("gone", 0), errors=v["failed"],
                    note=v["why"] or "", res=v)
 
+    async def _run_shift(self, job, spec: dict, acc: int, pin_for) -> None:
+        """⏸/▶️/⏹ — CRM'dagi tugma bilan bir xil. «N daqiqaga pauza» — vaqti kelganda ▶️ davom ettirish ishi o'zi
+        qo'yiladi (⏰ Rejalar'da ko'rinadi, bekor qilsa bo'ladi)."""
+        job_id = job["id"]
+        if self.db.run("UPDATE door_jobs SET status='running', started_ts=? WHERE id=? AND status='scheduled'",
+                       (int(self.clock()), job_id)).rowcount == 0:
+            return
+        if self.cp.unset(job["uid"]) or self.ctx.crm is None or self.ctx.crm.client_of(acc) is None:
+            return self._done(job, "failed", note="CRM akkauntingiz ulanmagan (⚙️ → 🔗 CRM)")
+        sess = self.ctx.crm.session(acc, pin_for(acc))
+        try:
+            now_state = await sess.shift_act(spec["op"])
+        except (CrmError, asyncio.TimeoutError, OSError) as exc:
+            msg = str(exc)[:160] if isinstance(exc, CrmError) else "CRM javob bermadi"
+            if spec["op"] == "resume" and await sess.shift() == "off":
+                msg = "CRM'da smena yo'q (boshlanmagan yoki tugagan) — davom ettirib bo'lmaydi"
+            return self._done(job, "failed", note=msg)
+        want = SHIFT_ACTS[spec["op"]]
+        if now_state != want:
+            return self._done(job, "failed", note="CRM smenani o'zgartirmadi — CRM'ning o'zida bosing")
+        if spec["op"] == "pause" and spec.get("minutes"):
+            at = int(self.clock()) + spec["minutes"] * 60
+            body = {"action": "shift", "op": "resume", "limit": 0, "at": at, "after": job_id}
+            self.db.run("INSERT INTO door_jobs(uid, device, action, push_id, spec, at_ts, created_ts) "
+                        "VALUES(?,?,?,?,?,?,?)", (job["uid"], job["device"], "shift", 0,
+                                                  seal_text(json.dumps(body, ensure_ascii=False)), at,
+                                                  int(self.clock())))
+            self.wake.set()
+        self._done(job, "done")
+
     def _done(self, job, status: str, sent: int = 0, skipped: int = 0, errors: int = 0, note: str = "",
               res: dict | None = None) -> None:
         self.db.run("UPDATE door_jobs SET status=?, finished_ts=?, sent=?, skipped=?, errors=?, note=? WHERE id=?",
@@ -739,7 +1258,10 @@ class Door:
         spec = self.spec(job)
 
         def build():
-            what = (f"📣 {job['push_id']}-Push" if job["action"] == "push" else tr("✏️ Matn", "✏️ Текст"))
+            if job["action"] == "shift":
+                return self._shift_note(job, spec)
+            what = (f"📣 {job['push_id']}-Push" if job["action"] == "push" else
+                    tr("📎 Shablon", "📎 Шаблон") if job["action"] == "template" else tr("✏️ Matn", "✏️ Текст"))
             when = datetime.fromtimestamp(job["at_ts"], self.ctx.tz).strftime("%H:%M")
             head = {"done": tr("✅ <b>APK ishi bajarildi</b>", "✅ <b>Задача из APK выполнена</b>"),
                     "cancelled": tr("✖️ <b>APK ishi to'xtatildi</b>", "✖️ <b>Задача из APK остановлена</b>"),
@@ -759,6 +1281,31 @@ class Door:
                                 "ℹ️ Часть лидов пропущена: в FD, новые за сегодня или удалили чат"))
             return "\n".join(lines), kb([("👌 OK", f"qn:dr:{job_id}")])
         await self.ctx.notifier.send_keyed([job["uid"]], build, key=f"dr:{job_id}")
+
+    def _shift_note(self, job, spec: dict):
+        from .context import tr
+        from .ui import kb
+        op = spec.get("op", "")
+        when = datetime.fromtimestamp(job["finished_ts"] or job["at_ts"], self.ctx.tz).strftime("%H:%M")
+        if job["status"] == "done":
+            head = {"pause": tr("⏸ <b>CRM'da pauza olindi</b>", "⏸ <b>В CRM взята пауза</b>"),
+                    "resume": tr("▶️ <b>Smena davom etyapti</b>", "▶️ <b>Смена продолжается</b>"),
+                    "start": tr("▶️ <b>Smena boshlandi</b>", "▶️ <b>Смена начата</b>"),
+                    "end": tr("⏹ <b>Smena tugadi</b>", "⏹ <b>Смена закончена</b>")}.get(op, "📱")
+            lines = [f"{head} · 📱 {when}"]
+            if op == "pause" and spec.get("minutes"):
+                back = datetime.fromtimestamp((job["finished_ts"] or job["at_ts"]) + spec["minutes"] * 60,
+                                              self.ctx.tz).strftime("%H:%M")
+                lines.append(tr(f"▶️ {back} da o'zi davom etadi (⏰ Rejalar'da — bekor qilsa bo'ladi)",
+                                f"▶️ В {back} продолжится само (в ⏰ Планах — можно отменить)"))
+        elif job["status"] == "cancelled":
+            lines = [tr("✖️ <b>Smena buyrug'i bekor qilindi</b>", "✖️ <b>Команда смены отменена</b>") + f" · 📱 {when}"]
+        else:
+            lines = [tr("⚠️ <b>Smena buyrug'i bajarilmadi</b>", "⚠️ <b>Команда смены не выполнена</b>") + f" · 📱 {when}",
+                     f"{SHIFT_UZ.get(op, '')}"]
+            if job["note"]:
+                lines.append(f"⚠️ {_esc(job['note'])}")
+        return "\n".join(lines), kb([("👌 OK", f"qn:dr:{job['id']}")])
 
 
 def _esc(s: str) -> str:
