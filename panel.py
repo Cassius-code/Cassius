@@ -343,7 +343,7 @@ async def set_commands(ctx, uid: int | None = None) -> None:
 def build_router(ctx) -> Router:
     from . import (lock, panel_control, panel_crm, panel_dojim, panel_door, panel_import, panel_insights,  # noqa: F401
                    panel_kassa, panel_live, panel_people, panel_push, panel_reports, panel_roster, panel_settings,
-                   panel_zp, private)
+                   panel_work, panel_zp, private)
     from .db import EFFECTS
     r = Router(name="panel")
     ui.STORE = ctx.db
@@ -600,6 +600,20 @@ def build_router(ctx) -> Router:
         if message.forward_origin is not None and state is None:
             await render(req, forward_info(req, message), effects=1)
             return
+        if state is None and req.can("full"):              # 🚀 botga shunchaki yuborilgan Push — «Nechta lidga?»
+            from . import panel_crm
+            try:
+                res = await panel_crm.free_push(ctx, req)
+            except Exception:
+                log.exception("Botga yuborilgan Push")
+                res = None
+            if res is not None:
+                try:
+                    await message.delete()
+                except Exception:
+                    pass
+                await render(req, res, effects=1)
+                return
         if state is None:
             try:
                 await message.delete()

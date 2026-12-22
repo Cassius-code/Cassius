@@ -806,6 +806,12 @@ class CrmPusher:
             drip_n, drip_m = self.pb.drip()
             lo, hi = self.pb.delays()
             idle = max(0, self.prefs.get_int("push_idle_minutes"))
+            # 💬 javob kutayotganlarga javob — ular yaqinda yozgan, o'qilmagani bor: shu sabab o'tkazilmaydi; faqat orada
+            # kimdir javob bergan bo'lsa (oxirgi xabar bizniki) — o'tkaziladi. Bo'lib yuborish yo'q: javob kechikmasin
+            # (egasi, 2026-12-22: «javob berish vaqti uzog'i bilan 20 daqiqa»)
+            waits = ovr is not None and WAITS in (ovr.get("sts") or {})
+            if waits:
+                drip_n = 0
             batch_start, batch_sent, errors, dead, first = self.clock(), 0, 0, 0, True
             checked, fresh = self.clock(), {}
             for chat, talk, pid in items:
@@ -821,14 +827,18 @@ class CrmPusher:
                         await self._sleep(random.uniform(lo, hi))
                     if me["stop"]:
                         break
-                if soft and idle and self.clock() - checked >= RECHECK:   # orada gaplashib qolganlar — o'tkaziladi
+                if soft and (idle or waits) and self.clock() - checked >= RECHECK:   # orada gaplashib qolganlar — o'tkaziladi
                     fresh = {r["chat"]: r for r in (await self.lists(sess, ovr, extra=False))[0]}
                     checked = self.clock()
                 now_row = fresh.get(chat)
                 if now_row is not None and now_row.get("gone"):
                     st["gone"] += 1
                     continue
-                if now_row is not None and (now_row["unread"] > 0 or (now_row["at"] > self.clock() - idle * 60 and
+                if waits:
+                    if now_row is not None and now_row.get("out") and now_row["unread"] == 0:
+                        st["skipped"] += 1                   # orada javob berildi
+                        continue
+                elif now_row is not None and (now_row["unread"] > 0 or (now_row["at"] > self.clock() - idle * 60 and
                                             now_row["at"] != aud.get("moved_at", {}).get(chat))):
                     st["skipped"] += 1
                     continue

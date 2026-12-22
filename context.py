@@ -44,6 +44,7 @@ class Ctx:
     dojim: object = None                           # ⏱ Avto-dojim: crm_dojim.Dojim
     door: object = None                            # 📱 APK eshigi: door.Door (AI yordamchi → CRM ishlari)
     crm_watch: object = None                       # 🩺 CRM nazorati: crm_watch.CrmWatch (CRM o'zgarsa — xabar)
+    crm_tidy: object = None                        # 🗄 avto-arxiv: crm_tidy.CrmTidy (o'chirgan / bloklagan lidlar)
     clock: object = time.time
     login: dict = field(default_factory=dict)      # uid -> LoginFlow (akkauntga kirish jarayoni)
     started: float = field(default_factory=time.time)

@@ -150,6 +150,8 @@ async def amain() -> None:
     ctx.door = Door(ctx)                                  # 📱 APK eshigi: AI yordamchi qo'ygan CRM ishlari
     from .crm_watch import CrmWatch
     ctx.crm_watch = CrmWatch(ctx)                         # 🩺 CRM o'zgarib bot ishlamay qolsa — egalariga xabar
+    from .crm_tidy import CrmTidy
+    ctx.crm_tidy = CrmTidy(ctx)                           # 🗄 chatni o'chirgan / bloklagan lidlar — CRM arxiviga
 
     watch = ConflictWatch(notifier)
     logging.getLogger("aiogram.dispatcher").addHandler(watch)
@@ -190,7 +192,8 @@ async def amain() -> None:
              asyncio.create_task(supervise("Tiriklik", lambda: alive.loop(ctx), notifier)),
              asyncio.create_task(supervise("Avto-dojim", dojim.loop, notifier)),
              asyncio.create_task(supervise("APK eshigi", ctx.door.serve, notifier)),
-             asyncio.create_task(supervise("CRM nazorati", ctx.crm_watch.loop, notifier))]
+             asyncio.create_task(supervise("CRM nazorati", ctx.crm_watch.loop, notifier)),
+             asyncio.create_task(supervise("CRM arxiv", ctx.crm_tidy.loop, notifier))]
 
     async def resume_push() -> None:                      # yangilanish Push'ni uzgan bo'lsa — joyidan davom
         try:

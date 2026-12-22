@@ -39,6 +39,8 @@ NEEDLES = (
     ("tpl/folders", "folders", "papka ochish — ➕ Yangi Push", "создание папки — ➕ Новый Пуш"),
     ("templates/files", "files", "fayl yuklash — ➕ Yangi Push (video, ovoz)", "загрузка файла — ➕ Новый Пуш (видео, голос)"),
     ("/chats/templates", "tpl", "shablon qo'shish — ➕ Yangi Push, 📎 Shablonlar", "добавление шаблона — ➕ Новый Пуш, 📎 Шаблоны"),
+    ("/archive-blocked", "arch", "«В архив» — 🗄 Avto-arxiv (o'chirgan / bloklagan lidlar)",
+     "«В архив» — 🗄 Авто-архив (удалившие / заблокировавшие)"),
 )
 WHAT = {                        # ishlash tekshiruvlari: kalit -> (uz, ru)
     "login": ("CRM'ga kirib bo'lmayapti", "не удаётся войти в CRM"),

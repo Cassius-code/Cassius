@@ -503,6 +503,33 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
   faqat faol lidlar): faol = tayyor + o'tkazildi (egasi, 2026-12-21: «Push'ga 60 ta tayyor deyapti, kechki Push'ni bossam
   21 ta; bugun 4 ta yangi lid keldi, bot 5 ta deyapti — raqamlarni solishtirib chiq»). Ism va yozishma
   ko'rsatilmaydi — faqat bugun RD'ga o'tgan lidlarning kodi.
+- **🚀 Push bir bosishda** (egasi, 2026-12-22: «botga Push yubordim — ko'p 1) 2) qilib yoki bitta; bot nechta lidga
+  ekanini so'raydi, jim turganlarni so'ramasin — sozlamada to'g'rilab qo'yaman; sonini yozsam — "ish boshlandi" desin.
+  Bu — faqat botga Push'ni bersam; ba'zan o'zim qo'lda qilaman, sozlamalaridan»). ➕ Yangi Push yoki botga shunchaki
+  yuborilgan matn / media (hech narsa kutilmayotganda; buyruq, faqat raqam va forward — emas) → «🔢 Nechta lidga
+  yuboray?» (🎲 nechta xil matn topilgani ham). Son yozilmaguncha CRM'ga hech narsa ketmaydi. Son (1–5000) → «🚀 Ish
+  boshlandi: Push №N — K tagacha lidga» → Push CRM'ga qo'shiladi va darhol shu Push K tagacha lidga ketadi (zanjirsiz;
+  qolgan qoidalar — ⏳ jim turgan, 🔁 takror, 🏷 statuslar, 🗓 davr — ⚙️ dagidek; ⚙️ 🔢 Soni o'zgarmaydi). Qoida soatga
+  qarab: 05–12 🌅 (bugun gaplashmaganlarga), 12–18 ☀️, qolgani 🌙. «✅ qo'shildi» xabari chiqmaydi (chat toza) —
+  faqat xato yoki ♻️ takror matn bo'lsa; oxirida natija (o'zi o'chadi). «📚 Faqat qo'shish — keyin o'zim» — avvalgidek
+  (🌅/☀️/🌙 bilan o'zi boshlaydi). Boshqa Push ketayotgan bo'lsa — faqat ro'yxatga qo'shiladi.
+- **▶️ Ishni boshlash** (📣 da; `panel_work.py`; egasi, 2026-12-22: «ertalab turib matnni tashlab "smenani boshla"
+  desam — CRM'ga kirib javob kutayotganlarni yopib chiqsa; CRM'da javob berish vaqti uzog'i bilan 20 daqiqa»). Javob
+  yoziladi (🎲 variantlar ham) yoki 📎 CRM'dagi shablon tanlanadi → karta (smena holati, nima ketadi, hozir nechta
+  lid kutyapti) → ✅: CRM'da smena boshlanadi (pauzada bo'lsa — davom etadi; CRM tugmalari bilan bir xil), keyin javob
+  kutayotgan hamma lidga (CRM «Ждут ответа» va o'qilmagani borlar) shu javob ketadi — 📱 APK ishi bilan bir xil
+  (⏰ Rejalar'da, natija 👌). FD'dagi va bugun RD'ga o'tgan yangi lidga — yo'q. Yuborish paytida qayta tekshiriladi:
+  orada siz javob bergan lid o'tkaziladi, lekin yaqinda yozgan / o'qilmagani bor lid — o'tkazilmaydi (u aynan javob
+  kutyapti). Oxirgi javob shifrlangan holda eslab qolinadi (`work_text:<uid>`) — keyingi ertalab «↩️ Oxirgi javob»
+  bilan bitta bosishda; shablon — faqat raqami. Chatlar ochilmaydi, yozishmalar o'qilmaydi.
+- **🗄 Avto-arxiv** (`crm_tidy.py`; egasi, 2026-12-22: «lidlar ba'zilari bloklaydi yoki chatni o'chirib yuboradi —
+  ularni arxivga tiqish kerak bo'ladi»). Har soatda (ishga tushgach 10 daqiqada) har sherikning CRM'idagi «Все»
+  ro'yxatidan CRM o'zi «chatni o'chirgan / bloklagan» deb belgilagan (data-gone) chatlar CRM'ning o'z «В архив»
+  tugmasi bilan (`POST /chats/<id>/archive-blocked`) arxivga o'tkaziladi — bir martada ko'pi bilan 20 ta, 2–4 s oraliq
+  bilan. Chat ochilmaydi, o'qilmaydi, lidga hech narsa ketmaydi. CRM rad etgan chat bir kun qayta urinilmaydi (faqat
+  xotirada); 401/403/423 (kirish yo'q, pauza) — o'sha safar to'xtaydi. 🔄 Lidlar'da «🗄 bugun bot arxivga o'tkazdi: N»
+  (`crm_tidy_day:<akkaunt>`). ⚙️ Push sozlamalari → 🗄 Avto-arxiv — o'chirish / yoqish (hamma sheriklar uchun,
+  `crm_tidy_off`). 🩺 nazorat `archive-blocked` CRM dasturida borligini ham tekshiradi.
 - **Bo'sh karta — sababi bilan.** «Hozir yuboriladigan lid yo'q» bo'lsa, eng katta sababga qarab 💡 maslahat:
   №N ni hamma olgan → «➕ Yangi Push»; yaqinda Push olgan → 🔁 Takror (0 — cheklovsiz); 🗓 davr; bugungi yangi → 🔄 Lidlar.
 - **🩺 CRM nazorati** (`crm_watch.py`; egasi, 2026-12-21: «CRM'da nimadir o'zgarsa, skeletni olib ko'rib menga xabar
