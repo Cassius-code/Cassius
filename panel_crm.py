@@ -407,7 +407,8 @@ async def home(ctx, r: Req):
     if cp.running:
         rows.append([(r.L("⏹ To'xtatish", "⏹ Остановить"), "xx")])
     else:
-        rows.append([(r.L("▶️ Ishni boshlash — javob kutayotganlarga", "▶️ Начать работу — ждущим ответа"), "xw")])
+        from .panel_work import start_row                  # ▶️ Start (javob saqlangan bo'lsa — ✏️ ham)
+        rows.append(start_row(ctx, r))
         rows.append([(r.L("🌅 Ertalabki", "🌅 Утренний"), "xs:morning"), (r.L("☀️ Kunduzgi", "☀️ Дневной"), "xs:day"),
                      (r.L("🌙 Kechki", "🌙 Вечерний"), "xs:evening")])
     rows += ui.grid([(r.L("➕ Yangi Push", "➕ Новый Пуш"), "xn"), (r.L("📚 Push'lar", "📚 Пуши"), "xl"),
@@ -1263,10 +1264,10 @@ async def new_ask(ctx, r: Req):
                                                                       if ctx.crm_pusher.chain_on() else "."),
             "Название бот даст сам. Это будет новый Пуш с номером" + (" — встанет в конец ⛓ цепочки."
                                                                        if ctx.crm_pusher.chain_on() else ".")),
-        r.L("🚀 Keyin bot faqat «Nechta lidga?» deb so'raydi — son yozsangiz, Push darhol boshlanadi. Botga shunchaki "
-            "yuborsangiz ham bo'ladi (bu tugmasiz).",
-            "🚀 Потом бот спросит только «Скольким лидам?» — напишите число, и Пуш сразу начнётся. Можно и просто "
-            "прислать боту (без этой кнопки).")])), \
+        r.L("🚀 Keyin: 🌅 / ☀️ / 🌙 tugmasi → «Nechta lidga?» — son yozsangiz, Push darhol boshlanadi. Botga shunchaki "
+            "yuborsangiz ham bo'ladi (bu tugmasiz). Sherigingizga «Push qo'shildi» xabari boradi.",
+            "🚀 Потом: кнопка 🌅 / ☀️ / 🌙 → «Скольким лидам?» — напишите число, и Пуш сразу начнётся. Можно и "
+            "просто прислать боту (без этой кнопки). Партнёру придёт «Пуш добавлен».")])), \
         ui.cancel_kb(r, "u")
 
 
@@ -1461,33 +1462,61 @@ async def new_got(ctx, r: Req):
     p = await _take(ctx, r)
     if isinstance(p, str):
         return p
-    return _ask_count(r, p)
+    return _ask_slot(r, p)
 
 
 # ───────────────────────── 🚀 Push bir bosishda (egasi, 2026-12-22: «botga Push yubordim — ko'p 1) 2) qilib yoki
 # bitta; bot nechta lidga ekanini so'raydi, jim turganlarni so'ramasin — sozlamada to'g'rilab qo'yaman; sonini yozsam —
-# "ish boshlandi" desin. Bu — faqat botga Push'ni bersam; ba'zan o'zim qo'lda qilaman, sozlamalaridan»)
+# "ish boshlandi" desin»; «Push tashlaganimda kechki, kunduzgi, ertalabki tugma chiqarsin, keyin sonini so'rasin»;
+# «Push qo'shsam — sherigimga xabar borsin: nimaligi, 🚀 Start va 👌 OK; Start'ni bossa — mendan qanday so'rasa, shunday»)
 QPEND: dict[int, dict] = {}                        # egasi -> yangi Push (CRM'ga hali qo'shilmagan) — faqat xotirada
-KIND_WORD = {"video": ("🎬 video", "🎬 видео"), "video_note": ("⭕ krujok", "⭕ кружок"), "voice": ("🎤 ovoz", "🎤 голос"),
-             "photo": ("🖼 rasm", "🖼 фото"), "audio": ("🎵 audio", "🎵 аудио"), "document": ("📄 fayl", "📄 файл"),
-             "text": ("✏️ matn", "✏️ текст")}
+KIND_WORD = {"video": ("🎬 video", "🎬 видео"), "round": ("⭕ krujok", "⭕ кружок"), "voice": ("🎤 ovoz", "🎤 голос"),
+             "photo": ("🖼 rasm", "🖼 фото"), "file": ("📄 fayl", "📄 файл"), "text": ("✏️ matn", "✏️ текст")}
+SEND_AS = {"voice": ("send_voice", "voice"), "round": ("send_video_note", "video_note"), "video": ("send_video", "video"),
+           "photo": ("send_photo", "photo"), "file": ("send_document", "document")}
+SLOT_HINT = ("🌅 — bugun gaplashmaganlarga · ☀️ / 🌙 — oxirgi yozishmasi eng yangisidan",
+             "🌅 — кто сегодня не общался · ☀️ / 🌙 — от самой свежей переписки")
 
 
-def _ask_count(r: Req, p: dict):
+def _what_lines(r: Req, kind: str, text: str) -> list[str]:
+    """Push nima: turi, matni (🎲 bo'lsa — nechta xil va birinchilari)."""
+    texts = V.build(text) if text else []
+    head = r.L(*KIND_WORD.get(kind, ("📄 fayl", "📄 файл")))
+    lines = [head + (f": <i>«{h(_short(texts[0]))}»</i>" if len(texts) == 1 else "")]
+    if len(texts) > 1:
+        lines.append(r.L(f"🎲 {len(texts)} xil matn — har lidga tasodifiy biri:",
+                         f"🎲 {len(texts)} вариантов — каждому лиду случайный:"))
+        lines += [f"{k}) <i>{h(_short(t, 70))}</i>" for k, t in enumerate(texts[:3], 1)]
+        if len(texts) > 3:
+            lines.append("…")
+    return lines
+
+
+def _slot_rows(r: Req, base: str) -> list:
+    return [[(r.L("🌅 Ertalabki", "🌅 Утренний"), f"{base}:morning"), (r.L("☀️ Kunduzgi", "☀️ Дневной"), f"{base}:day"),
+             (r.L("🌙 Kechki", "🌙 Вечерний"), f"{base}:evening")]]
+
+
+def _ask_slot(r: Req, p: dict):
+    """Yangi Push: avval qaysi Push (🌅/☀️/🌙), keyin «Nechta lidga?». Son yozilmaguncha CRM'ga hech narsa ketmaydi."""
     QPEND[r.uid] = p
-    ui.ask(r, "xqn", "u")
-    what = r.L(*KIND_WORD.get(p["kind"], ("📄 fayl", "📄 файл")))
-    lines = [what + (f": <i>«{h(_short(p['text']))}»</i>" if p["text"] else "")]
-    n = len(V.build(p["text"])) if p["text"] else 1
-    if n > 1:
-        lines.append(r.L(f"🎲 {n} xil matn — har lidga tasodifiy biri.", f"🎲 {n} вариантов — каждому лиду случайный."))
-    lines += ["", r.L("🔢 <b>Nechta lidga yuboray?</b> Sonni yozing, masalan <code>15</code>.",
-                      "🔢 <b>Скольким лидам отправить?</b> Напишите число, например <code>15</code>."),
-              r.L("<i>Jim turgan vaqt, statuslar va boshqa qoidalar — ⚙️ Push sozlamalaridagidek.</i>",
-                  "<i>Время тишины, статусы и другие правила — как в ⚙️ настройках Пуша.</i>")]
-    return ui.join(title("🚀", r.L("YANGI PUSH", "НОВЫЙ ПУШ")), "", card(lines)), kb(
-        [(r.L("📚 Faqat qo'shish — keyin o'zim", "📚 Только добавить — потом сам"), "xq:add")],
-        [(r.L("✖️ Bekor qilish", "✖️ Отмена"), "u")])
+    ui.WAIT.pop(r.uid, None)
+    lines = _what_lines(r, p["kind"], p["text"]) + ["", r.L("<b>Qaysi Push?</b>", "<b>Какой Пуш?</b>"),
+                                                     f"<i>{r.L(*SLOT_HINT)}</i>"]
+    rows = _slot_rows(r, "xq:s") + [[(r.L("📚 Faqat qo'shish — keyin o'zim", "📚 Только добавить — потом сам"), "xq:add")],
+                                    [(r.L("✖️ Bekor qilish", "✖️ Отмена"), "xq:x")]]
+    return ui.join(title("🚀", r.L("YANGI PUSH", "НОВЫЙ ПУШ")), "", card(lines)), kb(*rows)
+
+
+def _ask_n(r: Req, slot: str, head: list[str], back: str, pid: int = 0):
+    ui.ask(r, "xqn", back, slot=slot, pid=pid)
+    lines = head + ["", f"{r.L(*SLOT_NAME[slot])}",
+                    r.L("🔢 <b>Nechta lidga yuboray?</b> Sonni yozing, masalan <code>15</code>.",
+                        "🔢 <b>Скольким лидам отправить?</b> Напишите число, например <code>15</code>."),
+                    r.L("<i>Jim turgan vaqt, statuslar va boshqa qoidalar — ⚙️ Push sozlamalaridagidek.</i>",
+                        "<i>Время тишины, статусы и другие правила — как в ⚙️ настройках Пуша.</i>")]
+    return ui.join(title("🚀", r.L("YANGI PUSH", "НОВЫЙ ПУШ") if not pid else f"PUSH №{pid}"), "", card(lines)), kb(
+        [(r.L("‹ Orqaga", "‹ Назад"), back), (r.L("✖️ Bekor qilish", "✖️ Отмена"), "xq:x")])
 
 
 def _short(t: str, n: int = 80) -> str:
@@ -1496,40 +1525,99 @@ def _short(t: str, n: int = 80) -> str:
 
 
 async def free_push(ctx, r: Req):
-    """Botga shunchaki yuborilgan matn yoki media (hech narsa kutilmayotganda) — yangi Push: «Nechta lidga?».
+    """Botga shunchaki yuborilgan matn yoki media (hech narsa kutilmayotganda) — yangi Push: 🌅/☀️/🌙 → «Nechta lidga?».
     Hech narsa CRM'ga ketmaydi, son yozilmaguncha. -> panel yoki None (Push emas)."""
     t = (r.text or "").strip()
     if ctx.crm is None or not ctx.db.get("crm_bot") or t.startswith("/") or re.fullmatch(r"[\d\s.,+\-]{1,20}", t or "x"):
         return None
     p = await _take(ctx, r)
-    return None if isinstance(p, str) else _ask_count(r, p)
+    return None if isinstance(p, str) else _ask_slot(r, p)
 
 
-@on_input("xqn", "full")
-async def quick_count(ctx, r: Req):
-    raw = re.sub(r"\s", "", r.text or "")
-    if not raw.isdigit() or not 1 <= int(raw) <= QUICK_MAX:
-        return r.L(f"⚠️ Nechta lidga — 1 dan {QUICK_MAX} gacha son yozing, masalan 15",
-                   f"⚠️ Скольким лидам — число от 1 до {QUICK_MAX}, например 15")
-    p = QPEND.pop(r.uid, None)
-    ui.WAIT.pop(r.uid, None)
+@screen("xq", "full")
+async def quick(ctx, r: Req):
+    """xq:s:<slot> — yangi Push uchun son so'raladi; xq:b — Push tanlashga qaytish; xq:add — 📚 faqat qo'shish
+    (keyin o'zi 🌅/☀️/🌙 bilan, avvalgidek); xq:x — bekor."""
+    a = r.args
+    p = QPEND.get(r.uid)
+    if a and a[0] == "x":
+        QPEND.pop(r.uid, None)
+        r.args = []
+        return await home(ctx, r)
     if p is None:
+        r.args = []
+        return await home(ctx, r)
+    if a and a[0] == "add":
+        QPEND.pop(r.uid, None)
+        return await _create(ctx, r, p, "")
+    if len(a) >= 2 and a[0] == "s" and a[1] in SLOT_ICON:
+        return _ask_n(r, a[1], _what_lines(r, p["kind"], p["text"]), "xq:b")
+    return _ask_slot(r, p)
+
+
+quick_add = quick                                  # eski nom (testlar)
+
+
+@screen("xps", "full")
+async def partner_start(ctx, r: Req):
+    """Sherik qo'shgan Push xabaridagi «🚀 Start»: xps:<№> — 🌅/☀️/🌙; xps:<№>:<slot> — «Nechta lidga?»."""
+    cp = ctx.crm_pusher
+    pid = int(r.args[0]) if r.args and r.args[0].isdigit() else 0
+    p = cp.get(pid) if pid else None
+    if p is None or p["archived"]:
+        await ui.toast(ctx.bot, r.chat_id, r.L("ℹ️ Bu Push ro'yxatdan olingan", "ℹ️ Этот Пуш убран из списка"))
         r.args = []
         return await home(ctx, r)
     err = _ready(ctx, r)
     if err:
         return err
+    head = [f"📚 {_push_label(ctx, r, p)}"]
+    if len(r.args) >= 2 and r.args[1] in SLOT_ICON:
+        return _ask_n(r, r.args[1], head, f"xps:{pid}", pid)
+    ui.WAIT.pop(r.uid, None)
+    return ui.join(title("🚀", f"PUSH №{pid}"), "", card(head + ["", r.L("<b>Qaysi Push?</b>", "<b>Какой Пуш?</b>"),
+                                                                  f"<i>{r.L(*SLOT_HINT)}</i>"])), \
+        kb(*_slot_rows(r, f"xps:{pid}"), [(r.L("✖️ Bekor qilish", "✖️ Отмена"), "u")])
+
+
+@on_input("xqn", "full")
+async def quick_count(ctx, r: Req, slot: str = "day", pid: int = 0):
+    raw = re.sub(r"\s", "", r.text or "")
+    if not raw.isdigit() or not 1 <= int(raw) <= QUICK_MAX:
+        return r.L(f"⚠️ Nechta lidga — 1 dan {QUICK_MAX} gacha son yozing, masalan 15",
+                   f"⚠️ Скольким лидам — число от 1 до {QUICK_MAX}, например 15")
+    slot = slot if slot in SLOT_ICON else "day"
     n, cp = int(raw), ctx.crm_pusher
+    err = _ready(ctx, r)
+    if err:
+        return err
+    if pid:                                              # mavjud Push (sherik qo'shgan) — shu akkauntdan
+        ui.WAIT.pop(r.uid, None)
+        acc, r.args = cp.account(), []
+        if cp.running:
+            return r.L("⏳ Push allaqachon ketyapti", "⏳ Рассылка уже идёт")
+        if not cp.tpl(pid, acc):
+            sync_start(ctx, acc, r.lang)
+            return r.L("⏳ Bu Push sizning CRM'ingizga ko'chirilmoqda — bir-ikki daqiqadan keyin sonni yana yozing",
+                       "⏳ Пуш копируется в вашу CRM — через минуту-две напишите число снова")
+        _run_job(ctx, r, slot, {"push_id": pid, "limit": n})
+        await asyncio.sleep(0)
+        await ui.toast(ctx.bot, r.chat_id, _began(r, slot, pid, n))
+        return await home(ctx, r)
+    p = QPEND.pop(r.uid, None)
+    ui.WAIT.pop(r.uid, None)
+    r.args = []
+    if p is None:
+        return await home(ctx, r)
     if cp.running:                                       # boshqa Push ketyapti — bu Push ro'yxatga qo'shiladi
         start_push(ctx, r.uid, r.chat_id, r.lang, p)
         await ui.toast(ctx.bot, r.chat_id, r.L("⏳ Hozir boshqa Push ketyapti — bu Push 📚 ro'yxatga qo'shildi, u "
-                                               "tugagach 🚀 bilan boshlang.", "⏳ Сейчас идёт другой Пуш — этот добавлен "
-                                               "в 📚 список, запустите его 🚀 после."), KEEP_NOTE)
-        r.args = []
+                                               "tugagach 🌅/☀️/🌙 bilan boshlang.", "⏳ Сейчас идёт другой Пуш — этот "
+                                               "добавлен в 📚 список, запустите его 🌅/☀️/🌙 после."), KEEP_NOTE)
         return await home(ctx, r)
     done = asyncio.Event()
     pid = start_push(ctx, r.uid, r.chat_id, r.lang, p, done=done, quiet=True)
-    slot, acc = _slot_now(ctx), cp.account()
+    acc = cp.account()
 
     async def go():
         try:
@@ -1539,20 +1627,62 @@ async def quick_count(ctx, r: Req):
         if cp.tpl(pid, acc) and not cp.running:          # CRM'ga qo'shilmasa — xatosi o'zi xabar qilingan
             _run_job(ctx, r, slot, {"push_id": pid, "limit": n})
     ui.bg(go())
-    await ui.toast(ctx.bot, r.chat_id, r.L(f"🚀 Ish boshlandi: Push №{pid} — {n} tagacha lidga. Tugagach natija keladi.",
-                                           f"🚀 Начал: Пуш №{pid} — до {n} лидов. Итог придёт по окончании."))
-    r.args = []
+    await ui.toast(ctx.bot, r.chat_id, _began(r, slot, pid, n))
     return await home(ctx, r)
 
 
-@screen("xq", "full")
-async def quick_add(ctx, r: Req):
-    """📚 Faqat qo'shish — keyin o'zi 🌅/☀️/🌙 bilan boshlaydi (avvalgidek)."""
-    p = QPEND.pop(r.uid, None)
-    if p is None or not r.args or r.args[0] != "add":
-        r.args = []
-        return await home(ctx, r)
-    return await _create(ctx, r, p, "")
+def _began(r: Req, slot: str, pid: int, n: int) -> str:
+    return r.L(f"🚀 Ish boshlandi: {SLOT_ICON[slot]} Push №{pid} — {n} tagacha lidga. Tugagach natija keladi.",
+               f"🚀 Начал: {SLOT_ICON[slot]} Пуш №{pid} — до {n} лидов. Итог придёт по окончании.")
+
+
+async def notify_partners(ctx, uid: int, pid: int, p: dict, name: str) -> None:
+    """Push qo'shildi — boshqa sheriklarga: nima qo'shilgani (media — o'zi), «🚀 Start» va «👌 OK» (bosilsa — o'chadi)."""
+    from aiogram.types import BufferedInputFile
+    cp = ctx.crm_pusher
+    others = [i for i in cp.people() if i != uid]
+    nt = getattr(ctx, "notifier", None)
+    locked = getattr(nt, "locked", None)
+    for o in others:
+        lang = ctx.lang(o) if hasattr(ctx, "lang") else "uz"
+        r = _LangR(lang)
+        lines = [r.L(f"🆕 <b>Sherigingiz yangi Push qo'shdi: №{pid}</b>", f"🆕 <b>Партнёр добавил новый Пуш: №{pid}</b>"),
+                 f"<i>{h(name)}</i>"] + _what_lines(r, p["kind"], p["text"])
+        text = "\n".join(lines)
+        if locked is not None and locked(o):              # 🔒 qulf paytida — xabar kutib turadi (media'siz)
+            await nt.send_keyed([o], text, kb([(r.L("🚀 Start", "🚀 Старт"), f"xpn:s:{pid}"),
+                                                         (r.L("👌 OK", "👌 OK"), f"qn:pa:{pid}")]), key=f"pa:{pid}")
+            continue
+        media = None
+        try:
+            if p["kind"] != "text" and p.get("data"):     # nima qo'shilgani — o'zi (ko'rib / eshitib)
+                meth, arg = SEND_AS.get(p["kind"], ("send_document", "document"))
+                f = BufferedInputFile(p["data"], filename=p.get("name") or f"push{pid}")
+                try:
+                    media = await getattr(ctx.bot, meth)(o, **{arg: f})
+                except Exception as exc:                   # media ketmasa ham — xabar baribir boradi
+                    log.info("Sherikka Push media: %s", type(exc).__name__)
+            extra = f":{media.message_id}" if media is not None else ""
+            await ctx.bot.send_message(o, text, parse_mode="HTML", reply_markup=kb(
+                [(r.L("🚀 Start", "🚀 Старт"), f"xpn:s:{pid}{extra}"), (r.L("👌 OK", "👌 OK"), f"xpn:ok:{pid}{extra}")]))
+        except Exception as exc:                           # sherik botni bloklagan va h.k. — Push baribir qo'shilgan
+            log.info("Sherikka Push xabari: %s", type(exc).__name__)
+
+
+@screen("xpn", "full")
+async def partner_note(ctx, r: Req):
+    """Sherik xabaridagi tugmalar: xpn:ok:<№>[:media] — xabar (va media) o'chadi; xpn:s:<№>[:media] — o'chadi va 🚀."""
+    a = r.args
+    for mid in ([r.message.message_id] if getattr(r, "message", None) is not None else []) + \
+            ([int(a[2])] if len(a) >= 3 and a[2].isdigit() else []):
+        try:
+            await ctx.bot.delete_message(r.chat_id, mid)
+        except Exception:
+            pass
+    if len(a) >= 2 and a[0] == "s" and a[1].isdigit():
+        r.args = [a[1]]
+        return await partner_start(ctx, r)
+    return None
 
 
 @on_input("xtitle", "full")
@@ -1663,6 +1793,10 @@ def start_push(ctx, uid: int, chat: int, lang: str, p: dict, raw: str = "", done
                        "⚠️ " + L("🔁 Ikkinchi CRM'ga ko'chmadi: ", "🔁 Во вторую CRM не скопирован: ")
                        + bad[0].removeprefix("⚠️ ") + L(" — bot keyinroq o'zi qayta uradi.", " — бот повторит позже сам."))
             keep = max(keep, KEEP_NOTE if bad else keep)
+        try:                                               # sheriklar bilsin (egasi, 2026-12-22: «u bilmay qolyapti»)
+            await notify_partners(ctx, uid, pid, p, name)
+        except Exception:
+            log.exception("Sherikka Push xabari")
         if quiet and not any(m.startswith(("⚠️", "♻️")) or "\n⚠️" in m for m in msg):
             return                                         # 🚀: «ish boshlandi» allaqachon aytilgan — chat toza
         await ui.toast(ctx.bot, chat, "\n".join(msg), keep)
@@ -2040,6 +2174,7 @@ async def tpl_home(ctx, r: Req):
         rows += ui.grid([(f"{sec_label(r, key, name)[:26]} · {len(items)}", f"xt:c:{i}")
                          for i, (key, name, items) in enumerate(shared)])
     rows.append([(r.L("➕ Yangi papka", "➕ Новая папка"), "xt:n"), (r.L("📥 Guruhdan", "📥 Из группы"), "xi")])
+    rows.append([(r.L("🎬 Bot orqali tayyorlash", "🎬 Сделать через бота"), "xb")])
     if _targets(ctx):
         rows.append([(r.L("⏳ Ko'chiryapman…", "⏳ Копирую…") if _COPY["busy"] else
                       r.L("📤 Hammasini ikkinchi CRM'ga", "📤 Все во вторую CRM"), "xt:all")])

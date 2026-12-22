@@ -343,7 +343,7 @@ async def set_commands(ctx, uid: int | None = None) -> None:
 def build_router(ctx) -> Router:
     from . import (lock, panel_control, panel_crm, panel_dojim, panel_door, panel_import, panel_insights,  # noqa: F401
                    panel_kassa, panel_live, panel_people, panel_push, panel_reports, panel_roster, panel_settings,
-                   panel_work, panel_zp, private)
+                   panel_svc, panel_work, panel_zp, private)
     from .db import EFFECTS
     r = Router(name="panel")
     ui.STORE = ctx.db
