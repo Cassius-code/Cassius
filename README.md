@@ -888,11 +888,13 @@ o'qimaydi»). Hammasi faqat shu eshikda — botning ekranlariga tugma qo'shilmag
   🩺 oxirgi tekshiruv, ⏱ Avto-dojim qoidalari, kutayotgan rejalar), `GET /leads` (🔄 Lidlar bilan bir xil hisob — faqat
   sonlar va kodlar), `GET /templates` (CRM'dagi hamma shablon: `template_id`, nomi CRM'dan — bazaga yozilmaydi).
 - Darhol: `POST /stop` — ketayotgan Push shu lidda to'xtaydi; `POST /check` — 🩺 CRM'ni hozir tekshirish.
-- **`POST /do`** — lidga hech narsa yubormaydigan ish (smena, sozlamalar, ➕/📚/🗄 Push, ⏱): so'ramasdan darhol
-  (egasi, 2026-12-22: «AI'ga shunchaki yozib aytaman, u qiladi — karta to'ldirmayman»). Javobda nima qilingani va
-  `undo` — «↩️ Qaytarish» uchun o'sha `/do` ga yuboriladigan so'rov (vaqtli smena uchun `{"cancel_job": id}`). Hozirgi
-  smena buyrug'i natijasi shu javobda, chatga xabar yo'q. Lidlarga yuborish (`push`, `text`, `template`) `/do` da rad
-  etiladi (`need_confirm`) — faqat egasining «ha»si bilan (`/plan` → `/confirm`).
+- **`POST /do`** — lidga hech narsa yubormaydigan ish (smena, sozlamalar, ➕/📚/🗄 Push): kartasiz, darhol
+  (egasi, 2026-12-22: «AI'ga shunchaki yozib aytaman, u qiladi»; «boshqa ishlar kartasiz bo'lsin»). Javobda nima
+  qilingani va `undo` — «↩️ Qaytarish» uchun o'sha `/do` ga yuboriladigan so'rov (vaqtli smena uchun
+  `{"cancel_job": id}`). Hozirgi smena buyrug'i natijasi shu javobda, chatga xabar yo'q.
+- **Karta qoladi** — lidlarga xabar ketadigan ishlar: `push`, `text`, `template` va ⏱ `dojim` (egasi: «lidlarga xabar
+  ketadigan ishlar (Push, matn, shablon, avto-dojim) — karta qolsin»). `/do` ularni rad etadi (`need_confirm`) — faqat
+  `/plan` → karta → ✅ → `/confirm`.
 - `POST /plan` → karta → bitta ✅ (`POST /confirm`), `action`:
   - `push`, `text` (avvalgidek), `template` — CRM'dagi istalgan shablon (`template_id`) lidlarga (kimga/soni/vaqti —
     Push kabi). Ro'yxat `waiting` — «💬 javob kutayotganlar» (CRM «Ждут ответа» yoki o'qilmagani bor): egasining

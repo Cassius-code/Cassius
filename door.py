@@ -66,9 +66,11 @@ PAUSE_MAX_MIN = 12 * 60            # «N daqiqaga pauza» — eng ko'pi
 # ekranimda katta menyu bo'lib tugmalar terilib turmasin»). Hammasi faqat shu eshikda; o'zgartiradigan har ish — bitta ✅.
 ACTIONS += ("template", "settings", "push_new", "push_current", "push_archive", "push_restore", "dojim")
 INSTANT = ("settings", "push_new", "push_current", "push_archive", "push_restore", "dojim")   # darhol, chatga xabarsiz
-# Lidga hech narsa yubormaydigan ishlar — POST /do: so'ramasdan darhol, «undo» bilan (egasi, 2026-12-22: «AI'ga shunchaki
-# yozib aytaman, u qiladi»). Lidlarga yuborish (push, text, template) — doim egasining «ha»si bilan (/plan → /confirm).
-DIRECT = INSTANT + ("shift",)
+# Lidga hech narsa yubormaydigan ishlar — POST /do: kartasiz, darhol, «undo» bilan (egasi, 2026-12-22: «boshqa ishlar
+# kartasiz bo'lsin»). Lidlarga xabar ketadiganlari — Push, matn, shablon va ⏱ Avto-dojim — doim karta bilan
+# (/plan → /confirm; egasi: «lidlarga xabar ketadigan ishlar (Push, matn, shablon, avto-dojim) — karta qolsin»).
+CARD = ("push", "text", "template", "dojim")
+DIRECT = tuple(a for a in INSTANT + ("shift",) if a not in CARD)
 SHIFT_UNDO = {"pause": "resume", "resume": "pause", "start": "end", "end": "start"}
 SPEED_UZ = {"slow": "🐢 sekin", "normal": "🚶 o'rtacha", "fast": "🏃 tez"}
 DRIP_UZ = {"": "hammasi birdan", "5/5": "5 daqiqada 5 ta", "7/10": "10 daqiqada 7 ta", "8/10": "10 daqiqada 8 ta"}
@@ -851,8 +853,8 @@ class Door:
         """Lidga hech narsa yubormaydigan ish — so'ramasdan darhol. -> natija, nima qilingani («lines») va «undo» —
         orqaga qaytarish uchun xuddi shu /do ga yuboriladigan so'rov (yoki {"cancel_job": id})."""
         if not isinstance(b, dict) or b.get("action") not in DIRECT:
-            raise Fail("need_confirm", "Bu ish lidlarga xabar yuboradi — avval egasidan «ha» so'rang (/plan → /confirm)",
-                       409)
+            raise Fail("need_confirm", "Bu ish lidlarga xabar yuboradi — avval egasiga karta ko'rsating, ✅ bossa "
+                       "bajariladi (/plan → /confirm)", 409)
         a, cp = b["action"], self.cp
         before = self.settings_now() if a == "settings" else None
         cur = cp.current()
@@ -891,8 +893,6 @@ class Door:
                     "push_no": res["result"]["push_no"]}
         elif a == "push_restore":
             undo = {"action": "push_archive", "push_no": spec["push_id"]}
-        elif a == "dojim":
-            undo = {"action": "dojim", "rule_id": spec["rule_id"], "on": not spec["on"]}
         return {**res, "lines": plan["card"]["lines"], "undo": undo}
 
     async def state(self, uid: int) -> dict:
@@ -991,10 +991,11 @@ class Door:
             "rules": ["Bot lid yozishmalarini hech qachon o'qimaydi — faqat kodlar, statuslar, vaqtlar va sonlar",
                       "Matnni egasi yozadi — bot uni o'zgartirmasdan yuboradi ({a|b}, «---», «1) 2)» — variantlar)",
                       "Egasi oddiy so'z bilan aytadi — hech narsa to'ldirmaydi",
-                      "Lidga xabar yubormaydigan ish (" + ", ".join(DIRECT) + ") — POST /do: darhol, javobda «undo» "
-                      "(«↩️ Qaytarish» — o'sha so'rovni /do ga; {\"cancel_job\": id} — DELETE /jobs/{id})",
-                      "Lidlarga yuborish (push, text, template) — POST /plan, egasiga qisqa so'rang (nechta lidga, "
-                      "nima, qachon), «ha» desa — POST /confirm",
+                      "Lidga xabar yubormaydigan ish (" + ", ".join(DIRECT) + ") — POST /do: kartasiz, darhol, "
+                      "javobda «undo» («↩️ Qaytarish» — o'sha so'rovni /do ga; {\"cancel_job\": id} — "
+                      "DELETE /jobs/{id})",
+                      "Lidlarga xabar ketadigan ish (" + ", ".join(CARD) + ") — POST /plan → egasiga karta → "
+                      "✅ bossa — POST /confirm",
                       "FD'dagi lidga va bugun RD'ga o'tgan yangi lidga hech narsa ketmaydi (stavka)",
                       "CRM'da pauza bo'lsa Push kutadi; smena buyrug'i bilan davom ettirsa bo'ladi"],
             "read": {"GET /me": "kim, CRM ulanganmi, soni", "GET /state": "smena, ketayotgan Push, sozlamalar, 🩺, ⏱ "
