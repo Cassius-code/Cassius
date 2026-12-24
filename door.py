@@ -177,6 +177,7 @@ class Door:
         if job["status"] == "scheduled":
             self.db.run("UPDATE door_jobs SET status='cancelled', finished_ts=? WHERE id=? AND status='scheduled'",
                         (int(self.clock()), job_id))
+            self.forget(job_id)
         elif job["status"] == "running":
             self.db.run("UPDATE door_jobs SET note='cancel' WHERE id=?", (job_id,))
             for acc, jid in self.active.items():
@@ -334,6 +335,13 @@ class Door:
             if slot not in SLOTS:
                 raise Fail("bad_request", "Push turi noto'g'ri: " + " | ".join(SLOTS))
             spec["slot"] = slot
+        speed = b.get("speed")                               # ▶️ Start: 🐢 ehtiyot (egasi, 2026-12-25)
+        if speed is not None:
+            if speed not in SPEED_UZ:
+                raise Fail("bad_request", "Tezlik noto'g'ri: " + " | ".join(SPEED_UZ))
+            spec["speed"] = speed
+        if b.get("forget"):                                  # ▶️ Start: yuborilgach matn unutiladi (egasi, 2026-12-25)
+            spec["forget"] = True
         return spec
 
     def ovr(self, spec: dict, sts: dict | None, job_id: int = 0) -> dict:
@@ -341,6 +349,8 @@ class Door:
         o: dict = {"limit": spec["limit"], "job": job_id}
         if spec.get("slot"):
             o["slot"] = spec["slot"]
+        if spec.get("speed"):
+            o["speed"] = spec["speed"]
         if spec.get("codes"):
             o["codes"] = set(spec["codes"])
             o["sts"] = {}
@@ -523,7 +533,7 @@ class Door:
             return self._apply_now(uid, spec)
         now = int(self.clock())
         body = {k: spec[k] for k in ("action", "push_id", "text", "codes", "lists", "sts", "period", "limit", "at",
-                                     "op", "minutes", "tpl", "slot") if k in spec}
+                                     "op", "minutes", "tpl", "slot", "speed", "forget") if k in spec}
         job_id = int(self.db.run(
             "INSERT INTO door_jobs(uid, device, action, push_id, spec, at_ts, created_ts) VALUES(?,?,?,?,?,?,?)",
             (uid, device, spec["action"], spec.get("push_id", 0), seal_text(json.dumps(body, ensure_ascii=False)),
@@ -1335,11 +1345,21 @@ class Door:
               res: dict | None = None) -> None:
         self.db.run("UPDATE door_jobs SET status=?, finished_ts=?, sent=?, skipped=?, errors=?, note=? WHERE id=?",
                     (status, int(self.clock()), sent, skipped, errors, note[:200], job["id"]))
+        self.forget(job["id"])
         if job["id"] in self.quiet:                          # /do — natijani AI o'zi aytdi, chat toza
             self.quiet.discard(job["id"])
             return
         task = asyncio.create_task(self._result_note(job["id"]))
         task.add_done_callback(lambda t: t.cancelled() or t.exception())
+
+    def forget(self, job_id: int) -> None:
+        """▶️ Start: ish tugagach (bekor bo'lsa ham) matn bazadan o'chadi — eslab qolinmaydi (egasi, 2026-12-25)."""
+        job = self.db.one("SELECT spec FROM door_jobs WHERE id=?", (job_id,))
+        spec = self.spec(job) if job is not None else {}
+        if spec.get("forget") and "text" in spec:
+            spec.pop("text")
+            self.db.run("UPDATE door_jobs SET spec=? WHERE id=?",
+                        (seal_text(json.dumps(spec, ensure_ascii=False)), job_id))
 
     async def _result_note(self, job_id: int) -> None:
         """Natija — qisqa xabar, «👌 OK» bossangiz o'chadi (chat toza turadi)."""

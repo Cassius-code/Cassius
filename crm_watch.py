@@ -2,8 +2,9 @@
 qoladigan darajada bo'lsa»).
 
 Har 30 daqiqada bot CRM'ni o'zi tekshiradi — hech narsa yubormaydi, hech narsa o'zgartirmaydi:
-  • ishlash: chatlar ro'yxati o'qiladimi (vaqtlari bilan), statuslar, «javob kutyapti» ro'yxati, shablon papkalari va
-    shablonlar katalogi — bot Push, ⏱ Avto-dojim va 📎 Shablonlar uchun foydalanadigan narsalar;
+  • ishlash: chatlar ro'yxati o'qiladimi (vaqtlari bilan), statuslar, «javob kutyapti» va FD ro'yxatlari, smena holati,
+    shablon papkalari va shablonlar katalogi — bot Push, ▶️ Start, ⏱ Avto-dojim va 📎 Shablonlar uchun foydalanadigan
+    narsalar (egasi, 2026-12-25: CRM xaritasi bo'yicha Push, shablon va smena qismlari ham kuzatilsin);
   • skelet: CRM sahifasidagi dastur fayllari (chats*.js) ro'yxati va versiyalari. O'zgarsa (CRM yangilangan) — fayllar
     olinib, bot foydalanadigan CRM yo'llari (yuborish, shablonlar, fayl yuklash…) hali ham bormi — tekshiriladi.
 Bot ishlamay qoladigan narsa topilsa — egalariga bitta ⚠️ xabar (👌 bilan), tuzalsa — ✅. Tarmoq uzilishi kabi
@@ -41,6 +42,8 @@ NEEDLES = (
     ("/chats/templates", "tpl", "shablon qo'shish — ➕ Yangi Push, 📎 Shablonlar", "добавление шаблона — ➕ Новый Пуш, 📎 Шаблоны"),
     ("/archive-blocked", "arch", "«В архив» — 🗄 Avto-arxiv (o'chirgan / bloklagan lidlar)",
      "«В архив» — 🗄 Авто-архив (удалившие / заблокировавшие)"),
+    ("/api/v1/shifts/", "shift", "smena tugmalari — ▶️ Start va 📱 APK'dagi smena buyruqlari",
+     "кнопки смены — ▶️ Старт и команды смены 📱 APK"),
 )
 WHAT = {                        # ishlash tekshiruvlari: kalit -> (uz, ru)
     "login": ("CRM'ga kirib bo'lmayapti", "не удаётся войти в CRM"),
@@ -53,6 +56,10 @@ WHAT = {                        # ishlash tekshiruvlari: kalit -> (uz, ru)
     "statuses": ("lid statuslari o'qilmayapti — 🏷 Statuslar ishlamaydi", "не читаются статусы лидов — 🏷 Статусы не работают"),
     "waiting": ("«javob kutyapti» ro'yxati ochilmayapti — Push javob kutayotganlarni ajrata olmaydi",
                 "не открывается «ждут ответа» — Пуш не отличит ждущих ответа"),
+    "fd": ("FD papkasi ochilmayapti — Push FD'dagi (stavkadagi) lidlarni ajrata olmaydi",
+           "не открывается папка FD — Пуш не отличит лидов в FD (ставка)"),
+    "shift": ("smena holati o'qilmayapti — ▶️ Start va 📱 APK'dagi smena buyruqlari ishlamaydi",
+              "не читается состояние смены — ▶️ Старт и команды смены 📱 APK не работают"),
     "folders": ("shablon papkalari o'qilmayapti — ➕ Yangi Push va 📎 Shablonlar ishlamaydi",
                 "не читаются папки шаблонов — ➕ Новый Пуш и 📎 Шаблоны не работают"),
     "catalog": ("shablonlar katalogi o'qilmayapti — 📎 Shablonlar va ⏱ shablon tanlash ishlamaydi",
@@ -137,6 +144,18 @@ class CrmWatch:
                     await sess.chats("waiting")
                 except CrmError as exc:
                     (hard if exc.status in STRUCT else soft).append("waiting")
+                # 3b) FD — ochilmasa, Push FD'dagi lidlarni bilmaydi (bot uni bo'sh deb oladi)
+                try:
+                    await sess.chats("fd")
+                except CrmError as exc:
+                    (hard if exc.status in STRUCT or exc.status == 403 else soft).append("fd")
+                # 3c) smena holati — ▶️ Start va 📱 APK smena buyruqlari shunga qaraydi
+                try:
+                    j = await sess.call("GET", "/api/v1/shifts/me")
+                    if not isinstance(j, dict) or "shift" not in j:
+                        hard.append("shift")
+                except CrmError as exc:
+                    (hard if exc.status in STRUCT else soft).append("shift")
                 # 4) shablon papkalari
                 try:
                     j = await sess.call("GET", "/chats/tpl/chats")

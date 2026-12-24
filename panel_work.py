@@ -1,14 +1,16 @@
 """▶️ Start (egasi, 2026-12-22: «ertalab turib "matnni tashlab smenani boshla" desam — CRM'ga kirib javob
-kutayotganlarni yopib chiqsa; CRM'da javob berish vaqti uzog'i bilan 20 daqiqa»; «"Ishni boshlash" emas — "Start"
-turgan bo'lsin; matn tashlab qo'yilgan bo'lsa — shuni yuboradi, yo'q bo'lsa — matn so'raydi yoki shablon. Bor bo'lsa —
-boshlayveradi, yo'q bo'lsa — so'raydi»).
+kutayotganlarni yopib chiqsa; CRM'da javob berish vaqti uzog'i bilan 20 daqiqa»; 2026-12-25: «Start bosilganda matn
+so'rasin, matn yuborgach "shuncha lidga ketadi, rozimisiz?" degan yozuv chiqsin — adashib bosib yuboribman, 5 tasiga
+"ofisga keldim" deb ketibdi soat 2 da. Matnni yuborib bo'lgach o'chirib yuborsin, eslab qolmasin, har safar yangisini
+so'rasin va ehtiyot rejimida yuborsin»).
 
-▶️ Start bosilsa: CRM'da smena boshlanadi (pauzada bo'lsa — davom etadi), keyin javob kutayotgan hamma lidga (CRM «Ждут ответа»
-yoki o'qilmagani bor) egasining javobi ketadi — matni (🎲 variantlar ham) yoki CRM'dagi shabloni. FD'dagi va bugun
-RD'ga o'tgan yangi lidga — yo'q. Bot chatlarni ochmaydi, faqat belgi va sonlarga qaraydi. Yuborish — 📱 APK eshigidagi
-ish bilan bir xil (⏰ Rejalar'da ko'rinadi, natija — 👌 bilan o'chadigan qisqa xabar).
-
-Javob saqlanadi: matn — shifrlangan, shablon — faqat raqami va turi (nomi saqlanmaydi). ✏️ — javobni almashtirish."""
+▶️ Start bosilsa: javob so'raladi — matn (🎲 variantlar ham) yoki CRM'dagi 📎 shablon. Hech narsa saqlanmaydi.
+Javob yozilgach: CRM'da smena boshlanadi (pauzada bo'lsa — davom etadi) va «N ta lidga ketadi — rozimisiz?» kartasi
+chiqadi. Faqat ✅ bosilsa — javob kutayotgan lidlarga (⚙️ Push 🏷 statuslaridagi; FD'dagi, bugun RD'ga o'tgan yangi va
+Хайрол/Клоун/Мариновка statusidagiga — yo'q) 🐢 ehtiyot tezlikda (har lidga 3–5 soniya) ketadi. ✖️ yoki 10 daqiqa
+bosilmasa — hech narsa ketmaydi. Ish tugagach matn bazadan ham o'chiriladi. Bot chatlarni ochmaydi, faqat belgi va
+sonlarga qaraydi. Yuborish — 📱 APK eshigidagi ish bilan bir xil (⏰ Rejalar'da ko'rinadi, natija — 👌 bilan o'chadigan
+qisqa xabar)."""
 from __future__ import annotations
 
 import asyncio
@@ -16,82 +18,65 @@ import logging
 
 from . import ui
 from . import variants as V
-from .crm import NO_PIN, CrmError, seal_text, unseal_text
+from .crm import CrmError
 from .crm_push import MARKS
 from .door import MAX_LIMIT, Fail
-from .panel_crm import (CRM_FIX, KIND_ICON, PREVIEW_WAIT, TPL_PAGE, _acc_name, _crm_err, _ready, all_sections,
-                        pin_asker, sec_label)
+from .panel_crm import (CRM_FIX, KIND_ICON, TPL_PAGE, _acc_name, _crm_err, _ready, all_sections, pin_asker,
+                        sec_label)
 from .ui import Req, card, h, kb, nav, on_input, screen, title
 
 log = logging.getLogger(__name__)
 
 PEND: dict[int, dict] = {}                 # egasi -> {"text": …} yoki {"tpl": katalog qatori} — faqat xotirada
+CONF: dict[int, dict] = {}                 # egasi -> {"plan", "n"} — «rozimisiz?» kartasi (xotirada)
 PICK: dict[int, list] = {}                 # egasi -> shablon bo'limlari (tanlash paytida)
 SHIFT_WAIT = 200                           # smena tugmasi: PIN so'ralsa — egasi yozguncha (3 daqiqa) kutiladi
-NOW_UZ = {"on": ("▶️ ishda — o'zgarmaydi", "▶️ на смене — без изменений"),
-          "paused": ("⏸ pauzada → ▶️ davom etadi", "⏸ на паузе → ▶️ продолжится"),
-          "off": ("⏹ boshlanmagan → ▶️ boshlanadi", "⏹ не начата → ▶️ начнётся"),
-          "": ("▶️ boshlanadi (pauzada bo'lsa — davom etadi)", "▶️ начнётся (если на паузе — продолжится)")}
+SPEED = "slow"                             # 🐢 ehtiyot: har lidga 3–5 soniya (egasi, 2026-12-25)
+STATE_UZ = {"on": ("▶️ ishda edi — o'zgarmadi", "▶️ уже на смене — без изменений"),
+            "paused": ("⏸ pauzada edi → ▶️ davom etdi", "⏸ была пауза → ▶️ продолжена"),
+            "off": ("▶️ boshlandi", "▶️ начата")}
+_WIPED: set = set()                        # eski saqlangan Start javobi o'chirildi (bir marta)
 
 
-def _key(uid: int, what: str) -> str:
-    return f"work_{what}:{uid}"
-
-
-def _last_text(ctx, uid: int) -> str:
-    return unseal_text(ctx.db.get(_key(uid, "text")) or "")
-
-
-def _saved(ctx, uid: int) -> dict | None:
-    """Saqlangan Start javobi: {"text": …} yoki {"tpl": {"id", "kind", "title": ""}} (nomi — saqlanmaydi)."""
-    raw = (ctx.db.get(_key(uid, "tpl")) or "").strip()
-    if raw:
-        tid, _s, kind = raw.partition(":")
-        return {"tpl": {"id": tid, "kind": kind or "text", "title": ""}}
-    t = _last_text(ctx, uid)
-    return {"text": t} if t else None
+def _wipe(ctx) -> None:
+    """Ilgari ▶️ Start javobi eslab qolinardi — endi yo'q: qolgani bir marta o'chiriladi."""
+    if id(ctx.db) in _WIPED:
+        return
+    _WIPED.add(id(ctx.db))
+    ctx.db.run("DELETE FROM settings WHERE key LIKE 'work_text:%' OR key LIKE 'work_tpl:%'")
+    cache = getattr(ctx.db, "_cache", None)
+    if isinstance(cache, dict):
+        for k in [k for k in cache if k.startswith(("work_text:", "work_tpl:"))]:
+            cache.pop(k, None)
 
 
 def start_row(ctx, r: Req) -> list:
-    """📣 dagi qator: ▶️ Start (+ ✏️ javobni almashtirish — javob saqlangan bo'lsa)."""
-    row = [(r.L("▶️ Start — javob kutayotganlarga", "▶️ Старт — ждущим ответа"), "xw")]
-    if _saved(ctx, r.uid) is not None:
-        row = [(r.L("▶️ Start", "▶️ Старт"), "xw"), (r.L("✏️ Start javobi", "✏️ Ответ для Старта"), "xw:e")]
-    return row
+    """Bosh menyudagi qator: ▶️ Start."""
+    return [(r.L("▶️ Start — javob kutayotganlarga", "▶️ Старт — ждущим ответа"), "xw")]
 
 
 def _head(r: Req) -> str:
     return title("▶️", "START", r.L("smena + javob kutayotganlarga javob", "смена + ответ ждущим ответа"))
 
 
+def _forget(ctx, uid: int) -> None:
+    """Yozilgan javob va «rozimisiz?» kartasi — unutiladi (✅ dan keyin, ✖️ da, yangi ▶️ Start'da)."""
+    PEND.pop(uid, None)
+    c = CONF.pop(uid, None)
+    if c is not None:
+        ctx.door.plans.pop(c["plan"], None)
+
+
 @screen("xw", "full")
 async def work(ctx, r: Req):
+    _wipe(ctx)
     a = r.args
-    if a and a[0] == "c":
-        return await _card(ctx, r)
-    if a and a[0] == "go":
+    if a and a[0] == "ok":
+        return await _send(ctx, r)
+    if a and a[0] == "no":
+        return await _cancel(ctx, r)
+    if a and a[0] == "go":                                 # 🔄 qayta urinish (yozilgan javob bilan)
         return await _go(ctx, r)
-    if a and a[0] == "last":                               # ↩️ oxirgi matn
-        t = _last_text(ctx, r.uid)
-        if t:
-            PEND[r.uid] = {"text": t}
-            ui.WAIT.pop(r.uid, None)
-            return await _go(ctx, r)
-    if not a:                                              # ▶️ Start: javob bor — darhol boshlanadi
-        w = _saved(ctx, r.uid)
-        if w is not None:
-            err = _ready(ctx, r)
-            if err:
-                return err
-            PEND[r.uid] = w
-            ui.WAIT.pop(r.uid, None)
-            return await _go(ctx, r)
-    if a and a[0] == "now":
-        w = _saved(ctx, r.uid)
-        if w is not None:
-            PEND[r.uid] = w
-            ui.WAIT.pop(r.uid, None)
-            return await _go(ctx, r)
     if a and a[0] == "p":
         return await _folders(ctx, r)
     if a and a[0] == "pf" and len(a) >= 2:
@@ -101,27 +86,25 @@ async def work(ctx, r: Req):
     err = _ready(ctx, r)
     if err:
         return err
+    _forget(ctx, r.uid)                                    # har safar — yangi javob
     ui.ask(r, "xwt", "m")
     lines = [r.L("▶️ Start bosilsa:", "По ▶️ Старт:"),
              r.L("1) CRM'da smena boshlanadi (pauzada bo'lsangiz — davom etadi);",
                  "1) в CRM начнётся смена (если на паузе — продолжится);"),
-             r.L("2) javob kutayotgan hamma lidga javobingiz ketadi. FD'dagi va bugun kelgan yangi lidga — yo'q.",
-                 "2) всем лидам, которые ждут ответа, уйдёт ваш ответ. Лидам в FD и новым сегодняшним — нет."),
+             r.L("2) bot nechta lid javob kutayotganini aytadi va «rozimisiz?» deb so'raydi — ✅ bosmaguningizcha "
+                 "hech kimga hech narsa ketmaydi.",
+                 "2) бот скажет, сколько лидов ждут ответа, и спросит «согласны?» — пока не нажмёте ✅, никому "
+                 "ничего не уйдёт."),
              "",
              r.L("<b>Javobni yozing</b> — qanday yozsangiz, aynan shunday ketadi (🎲 <code>1) 2) 3)</code> yoki "
                  "<code>---</code> bilan bir nechta matn — har lidga tasodifiy biri). Yoki 📎 shablon tanlang.",
                  "<b>Напишите ответ</b> — уйдёт ровно как написан (🎲 несколько текстов через <code>1) 2) 3)</code> или "
                  "<code>---</code> — каждому случайный). Или выберите 📎 шаблон."),
-             r.L("<i>Bot javobni eslab qoladi: keyingi safar ▶️ Start darhol boshlaydi. Almashtirish — ✏️ Start javobi.</i>",
-                 "<i>Бот запомнит ответ: в следующий раз ▶️ Старт начнёт сразу. Сменить — ✏️ Ответ для Старта.</i>")]
-    w = _saved(ctx, r.uid)
-    rows = []
-    if w is not None:
-        lines += ["", r.L("Hozirgi javob:", "Сейчас ответ:") + " " + _what(r, w)]
-        rows.append([(r.L("▶️ Shu javob bilan boshlash", "▶️ Начать с этим ответом"), "xw:now")])
-    rows.append([(r.L("📎 Shablon tanlash", "📎 Выбрать шаблон"), "xw:p")])
-    rows.append([(r.L("✖️ Bekor qilish", "✖️ Отмена"), "m")])
-    return ui.join(_head(r), "", card(lines)), kb(*rows)
+             r.L("<i>Bot javobni eslab qolmaydi: yuborilgach o'chiriladi, keyingi safar yana so'raydi.</i>",
+                 "<i>Бот не запоминает ответ: после отправки он удаляется, в следующий раз бот спросит снова.</i>")]
+    return ui.join(_head(r), "", card(lines)), kb(
+        [(r.L("📎 Shablon tanlash", "📎 Выбрать шаблон"), "xw:p")],
+        [(r.L("✖️ Bekor qilish", "✖️ Отмена"), "m")])
 
 
 @on_input("xwt", "full")
@@ -146,79 +129,47 @@ def _short(t: str, n: int = 70) -> str:
     return t if len(t) <= n else t[:n - 1] + "…"
 
 
-def _what(r: Req, w: dict) -> str:
+def _what(r: Req, w: dict, n: int = 70) -> str:
     if "tpl" in w:
         t = w["tpl"]
         return f"📎 {KIND_ICON.get(t['kind'], '📄')} " + (f"«{h(t['title'])}»" if t.get("title") else
                                                           r.L("CRM shabloni", "шаблон CRM"))
-    n = len(V.build(w["text"]))
-    return f"✏️ <i>«{h(_short(w['text']))}»</i>" + (r.L(f" · 🎲 {n} xil — har lidga tasodifiy biri",
-                                                         f" · 🎲 {n} вариантов — каждому случайный") if n > 1 else "")
+    k = len(V.build(w["text"]))
+    return f"✏️ <i>«{h(_short(w['text'], n))}»</i>" + (r.L(f" · 🎲 {k} xil — har lidga tasodifiy biri",
+                                                            f" · 🎲 {k} вариантов — каждому случайный") if k > 1 else "")
 
 
 def _body(ctx, w: dict) -> dict:
     """Javob kutayotganlar — faqat ⚙️ Push sozlamalaridagi 🏷 statuslarda (belgilanmagan bo'lsa — hammasi); Хайрол,
-    Клоун, Мариновка statusiga hech qachon (egasi, 2026-12-22)."""
+    Клоун, Мариновка statusiga hech qachon (egasi, 2026-12-22). 🐢 ehtiyot tezlik, ish tugagach matn unutiladi."""
     sts = [v for v in ctx.crm_pusher.statuses() if v not in MARKS]
     who = {"lists": ["waiting"] + [f"status:{v}" for v in sts]}
+    extra = {"who": who, "limit": MAX_LIMIT, "speed": SPEED, "forget": True}          # hammasiga
     if "tpl" in w:
-        return {"action": "template", "template_id": w["tpl"]["id"], "who": who, "limit": MAX_LIMIT}
-    return {"action": "text", "text": w["text"], "who": who, "limit": MAX_LIMIT}     # hammasiga
+        return {"action": "template", "template_id": w["tpl"]["id"], **extra}
+    return {"action": "text", "text": w["text"], **extra}
 
 
-async def _card(ctx, r: Req):
-    """Karta: smena qanday bo'ladi, nima ketadi, hozir nechta lid javob kutyapti (CRM ko'rsatsa)."""
+async def _menu(ctx, r: Req, msg: str):
+    await ui.toast(ctx.bot, r.chat_id, msg)
+    from .panel import main_menu                           # ▶️ Start — bosh menyuda (egasi, 2026-12-22)
+    ui.view(r, "m")
+    r.args = []
+    return await main_menu(ctx, r)
+
+
+async def _go(ctx, r: Req):
+    """Javob yozildi: smena (CRM tugmasi bilan bir xil) → nechta lid → «rozimisiz?» kartasi. Hali hech narsa ketmaydi."""
     w = PEND.get(r.uid)
     if w is None:
         r.args = []
         return await work(ctx, r)
-    ui.view(r, "xw:c")
-    acc = ctx.crm_pusher.account()
-    tok = NO_PIN.set(True)                                 # karta PIN kutib qolmasin
-    state, count = "", None
-    try:
-        state = await asyncio.wait_for(ctx.crm.session(acc).shift(), PREVIEW_WAIT)
-        if state == "on":                                  # smena ochiq — CRM ro'yxatni beradi
-            plan = await asyncio.wait_for(ctx.door.plan(r.uid, "bot", _body(ctx, w)), PREVIEW_WAIT)
-            count = plan["card"]["count"]
-            ctx.door.plans.pop(plan["plan_id"], None)
-    except Exception as exc:                               # noqa: BLE001 — karta baribir ko'rsatiladi
-        log.info("▶️ karta: %s", type(exc).__name__)
-    finally:
-        NO_PIN.reset(tok)
-    lines = [f"1) {r.L('CRM smenasi', 'Смена в CRM')}: <b>{r.L(*NOW_UZ.get(state, NOW_UZ['']))}</b>",
-             f"2) {r.L('Javob kutayotganlarga', 'Ждущим ответа')}: {_what(r, w)}"]
-    if count is not None:
-        lines.append(r.L(f"   Hozir javob kutyapti: <b>{count}</b> ta lid", f"   Сейчас ждут ответа: <b>{count}</b>"))
-    else:
-        lines.append(r.L("   Nechta lid ekani — smena boshlangach aniqlanadi.",
-                         "   Сколько лидов — станет ясно, когда начнётся смена."))
-    lines += [r.L("   FD'dagi va bugun RD'ga o'tgan yangi lidga — yo'q. Orada siz javob bergan lidga — yo'q.",
-                  "   Лидам в FD и новым, сегодня переведённым в RD, — нет. Кому вы уже ответили — нет."),
-              "", r.L("<i>Natija — qisqa xabar bilan (👌 bosilsa o'chadi).</i>",
-                      "<i>Итог — коротким сообщением (👌 — удалить).</i>")]
-    return ui.join(_head(r), "", card(lines)), kb(
-        [(r.L("✅ Boshlash", "✅ Начать"), "xw:go")],
-        [(r.L("✏️ Boshqa javob", "✏️ Другой ответ"), "xw"), (r.L("✖️ Bekor qilish", "✖️ Отмена"), "m")])
-
-
-async def _go(ctx, r: Req):
-    """✅: smena (CRM tugmasi bilan bir xil) → javob kutayotganlarga yuborish ishi (hozir)."""
-    w = PEND.pop(r.uid, None)
-    if w is None:
-        r.args = []
-        return await work(ctx, r)
-    if "text" in w:                                        # keyingi safar — ▶️ Start darhol
-        ctx.db.set(_key(r.uid, "text"), seal_text(w["text"]))
-        ctx.db.set(_key(r.uid, "tpl"), "")
-    else:                                                  # shablon — faqat raqami va turi
-        ctx.db.set(_key(r.uid, "tpl"), f"{w['tpl']['id']}:{w['tpl'].get('kind') or ''}")
     cp = ctx.crm_pusher
     acc = cp.account()
     sess = ctx.crm.session(acc, pin_asker(ctx, r.chat_id, r.uid, r.lang, _acc_name(ctx, r, acc)))
-    fail = None
+    fail, was = None, ""
     try:
-        state = await asyncio.wait_for(sess.shift(), SHIFT_WAIT)
+        was = state = await asyncio.wait_for(sess.shift(), SHIFT_WAIT)
         if state != "on":
             state = await asyncio.wait_for(sess.shift_act("resume" if state == "paused" else "start"), SHIFT_WAIT)
         if state != "on":
@@ -226,30 +177,64 @@ async def _go(ctx, r: Req):
                        "CRM не начал смену — нажмите «Начать смену» в самой CRM")
     except (CrmError, asyncio.TimeoutError, OSError) as exc:
         fail = _crm_err(r, exc)
+    retry = kb([(r.L("🔄 Qayta urinish", "🔄 Ещё раз"), "xw:go")], [(r.L("✖️ Bekor qilish", "✖️ Отмена"), "xw:no")])
     if fail is not None:
-        PEND[r.uid] = w
-        return ui.join(_head(r), "", card([f"⚠️ {fail}", r.L(*CRM_FIX)])), kb(
-            [(r.L("🔄 Qayta urinish", "🔄 Ещё раз"), "xw:go")], nav(r, "m"))
+        return ui.join(_head(r), "", card([f"⚠️ {fail}", r.L(*CRM_FIX)])), retry
+    done = r.L("▶️ Smena boshlandi.", "▶️ Смена начата.")
     try:
         plan = await asyncio.wait_for(ctx.door.plan(r.uid, "bot", _body(ctx, w)), SHIFT_WAIT)
     except Fail as exc:
-        return ui.join(_head(r), "", card([r.L("▶️ Smena boshlandi.", "▶️ Смена начата."), f"⚠️ {h(exc.message)}"])), \
-            kb([(r.L("🔄 Qayta urinish", "🔄 Ещё раз"), "xw")], nav(r, "m"))
+        return ui.join(_head(r), "", card([done, f"⚠️ {h(exc.message)}"])), retry
     except (CrmError, asyncio.TimeoutError) as exc:
-        return ui.join(_head(r), "", card([r.L("▶️ Smena boshlandi.", "▶️ Смена начата."), f"⚠️ {_crm_err(r, exc)}"])), \
-            kb([(r.L("🔄 Qayta urinish", "🔄 Ещё раз"), "xw")], nav(r, "m"))
+        return ui.join(_head(r), "", card([done, f"⚠️ {_crm_err(r, exc)}"])), retry
     n = plan["card"]["count"]
-    if n:
-        ctx.door.confirm(r.uid, "bot", plan["plan_id"])
-        msg = r.L(f"▶️ Smena boshlandi · 💬 {n} ta lidga javob ketyapti", f"▶️ Смена начата · 💬 ответ уходит {n} лидам")
-    else:
+    if not n:
         ctx.door.plans.pop(plan["plan_id"], None)
-        msg = r.L("▶️ Smena boshlandi · 💬 hozir javob kutayotgan lid yo'q", "▶️ Смена начата · 💬 сейчас никто не ждёт ответа")
-    await ui.toast(ctx.bot, r.chat_id, msg)
-    from .panel import main_menu                           # ▶️ Start — bosh menyuda (egasi, 2026-12-22)
-    ui.view(r, "m")
-    r.args = []
-    return await main_menu(ctx, r)
+        _forget(ctx, r.uid)
+        return await _menu(ctx, r, r.L("▶️ Smena ishda · 💬 hozir javob kutayotgan lid yo'q — hech narsa ketmadi",
+                                       "▶️ Смена идёт · 💬 сейчас никто не ждёт ответа — ничего не отправлено"))
+    old = CONF.pop(r.uid, None)
+    if old is not None:
+        ctx.door.plans.pop(old["plan"], None)
+    CONF[r.uid] = {"plan": plan["plan_id"], "n": n}                   # javob matni bu yerda saqlanmaydi
+    PEND.pop(r.uid, None)
+    ui.view(r, "xw:c")
+    lines = [f"1) {r.L('CRM smenasi', 'Смена в CRM')}: <b>{r.L(*STATE_UZ.get(was, STATE_UZ['off']))}</b>",
+             f"2) {r.L('Javob kutyapti', 'Ждут ответа')}: <b>{n}</b> {r.L('ta lid', 'лид(ов)')}",
+             f"3) {r.L('Ketadi', 'Уйдёт')}: {_what(r, w, 300)}",
+             r.L("🐢 Ehtiyot rejimi — har lidga 3–5 soniyada bittadan.",
+                 "🐢 Осторожный режим — по одному лиду каждые 3–5 секунд."),
+             r.L("FD'dagi, bugun RD'ga o'tgan yangi va Хайрол/Клоун/Мариновка statusidagi lidlarga — yo'q.",
+                 "Лидам в FD, новым сегодняшним в RD и со статусом Хайрол/Клоун/Мариновка — нет."),
+             "",
+             r.L(f"<b>{n} ta lidga ketadi. Rozimisiz?</b>", f"<b>Уйдёт {n} лидам. Согласны?</b>"),
+             r.L("<i>10 daqiqa ichida ✅ bosilmasa — hech narsa ketmaydi.</i>",
+                 "<i>Если не нажать ✅ за 10 минут — ничего не уйдёт.</i>")]
+    return ui.join(_head(r), "", card(lines)), kb(
+        [(r.L(f"✅ Ha, {n} ta lidga yuborish", f"✅ Да, отправить {n} лидам"), "xw:ok")],
+        [(r.L("✖️ Yo'q, yubormaslik", "✖️ Нет, не отправлять"), "xw:no")])
+
+
+async def _send(ctx, r: Req):
+    """✅ Ha: ish boshlanadi (🐢 ehtiyot). Javob xotiradan o'chadi; bazadagi nusxasi ish tugagach o'chiriladi."""
+    c = CONF.pop(r.uid, None)
+    PEND.pop(r.uid, None)
+    if c is None:
+        return await _menu(ctx, r, r.L("⏳ Karta eskirdi — hech narsa ketmadi. ▶️ Start'ni qaytadan bosing",
+                                       "⏳ Карточка устарела — ничего не ушло. Нажмите ▶️ Старт заново"))
+    try:
+        ctx.door.confirm(r.uid, "bot", c["plan"])
+    except Fail as exc:
+        return await _menu(ctx, r, f"⚠️ {exc.message} — " + r.L("hech narsa ketmadi", "ничего не ушло"))
+    n = c["n"]
+    return await _menu(ctx, r, r.L(f"💬 {n} ta lidga javob ketyapti · 🐢 ehtiyot", f"💬 ответ уходит {n} лидам · 🐢 осторожно"))
+
+
+async def _cancel(ctx, r: Req):
+    """✖️ Yo'q: hech narsa ketmaydi, yozilgan javob unutiladi (smena — o'zgarmaydi)."""
+    _forget(ctx, r.uid)
+    ui.WAIT.pop(r.uid, None)
+    return await _menu(ctx, r, r.L("✖️ Yuborilmadi — javob o'chirildi", "✖️ Не отправлено — ответ удалён"))
 
 
 # ───────────────────────── 📎 shablon (CRM'dagi hamma shablon — ⏱ Avto-dojim'dagi kabi bo'limlar)

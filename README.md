@@ -536,21 +536,26 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
   akkauntidan (`xps`, `xpn`). Sherikning CRM'ida hali yo'q bo'lsa — ko'chiriladi va «bir-ikki daqiqadan keyin sonni yana
   yozing». 🔒 qulf paytida — xabar kutib turadi (faylsiz).
 - **▶️ Start** (◆ bosh menyuda, birinchi qator — egasi, 2026-12-22: «startni bosh menyuga!»; 📣 Push'da endi yo'q;
-  `panel_work.py`; egasi, 2026-12-22: «ertalab turib matnni tashlab "smenani boshla" desam —
-  CRM'ga kirib javob kutayotganlarni yopib chiqsa; CRM'da javob berish vaqti uzog'i bilan 20 daqiqa»; «"Ishni
-  boshlash" emas — "Start" tursin; matn tashlab qo'yilgan bo'lsa — shuni yuboradi, yo'q bo'lsa — so'raydi. Bor
-  bo'lsa — boshlayveradi»). Javob saqlangan bo'lsa — ▶️ Start bosilishi bilan, hech narsa so'ramasdan: CRM'da smena
-  boshlanadi (pauzada bo'lsa — davom etadi; CRM tugmalari bilan bir xil), keyin javob kutayotgan hamma lidga (CRM «Ждут
-  ответа» va o'qilmagani borlar) — faqat ⚙️ Push sozlamalaridagi 🏷 statuslarda (belgilanmagan bo'lsa — hammasi) — shu
-  javob ketadi. **Хайрол / Клоун / Мариновка** statusidagi lidga ▶️ Start (va 📱 AI'ning «javob kutayotganlarga»
-  ishi) hech qachon yozmaydi — 🏷 da belgilangan bo'lsa ham (egasi, 2026-12-22: «xayrol statusiga ham yubora olmasin;
-  klaun va marinovkaga ham start yozmasin»). Status nomi CRM'da qanday yozilgan bo'lsa ham (kirill/lotin, «Хайроллер»)
-  taniladi; bot faqat CRM'ning status ro'yxatini oladi — xabar o'qilmaydi (`START_BAN`, `ban_chats`). Ishi — 📱 APK ishi bilan bir xil (⏰ Rejalar'da, natija 👌). Saqlanmagan
-  bo'lsa — javobni so'raydi (matn, 🎲 variantlar ham, yoki 📎 CRM'dagi shablon), tanlanishi bilan boshlaydi va eslab
-  qoladi. «✏️ Start javobi» — almashtirish (hozirgisi ko'rinadi, «▶️ Shu javob bilan boshlash» ham). FD'dagi va bugun
-  RD'ga o'tgan yangi lidga — yo'q. Yuborish paytida qayta tekshiriladi: orada siz javob bergan lid o'tkaziladi, lekin
-  yaqinda yozgan / o'qilmagani bor lid — o'tkazilmaydi (u aynan javob kutyapti). Matn shifrlangan holda
-  (`work_text:<uid>`), shablon — faqat raqami va turi (`work_tpl:<uid>`). Chatlar ochilmaydi, yozishmalar o'qilmaydi.
+  `panel_work.py`; egasi, 2026-12-22: «ertalab turib matnni tashlab "smenani boshla" desam — CRM'ga kirib javob
+  kutayotganlarni yopib chiqsa; CRM'da javob berish vaqti uzog'i bilan 20 daqiqa»; 2026-12-25: «Start bosilganda matn
+  so'rasin, matn yuborgach "shuncha lidga ketadi, rozimisiz?" degan yozuv chiqsin — adashib bosib yuboribman, 5 tasiga
+  "ofisga keldim" deb ketibdi soat 2 da. Matnni yuborib bo'lgach o'chirib yuborsin, eslab qolmasin, har safar yangisini
+  so'rasin va ehtiyot rejimida yuborsin»). ▶️ Start bosilsa — har safar javob so'raladi: matn (🎲 variantlar ham) yoki
+  📎 CRM'dagi shablon. Javob yozilgach CRM'da smena boshlanadi (pauzada bo'lsa — davom etadi; CRM tugmalari bilan bir
+  xil) va karta chiqadi: smena holati, nechta lid javob kutyapti, nima ketadi, «🐢 ehtiyot rejimi» va **«N ta lidga
+  ketadi. Rozimisiz?»** — «✅ Ha, N ta lidga yuborish» / «✖️ Yo'q, yubormaslik». ✅ bosilmaguncha hech kimga hech narsa
+  ketmaydi; ✖️ yoki 10 daqiqa bosilmasa (`door.PLAN_TTL`) — ketmaydi, javob unutiladi. Javob kutayotgan lid yo'q bo'lsa —
+  «hech narsa ketmadi». Yuborish — 🐢 ehtiyot tezlikda (har lidga 3–5 soniya, ⚙️ dagi tezlikdan qat'i nazar; APK ishiga
+  `"speed": "slow"`). Javob kutayotgan lidlar (CRM «Ждут ответа» va o'qilmagani borlar) — faqat ⚙️ Push sozlamalaridagi
+  🏷 statuslarda (belgilanmagan bo'lsa — hammasi). **Хайрол / Клоун / Мариновка** statusidagi lidga ▶️ Start (va 📱 AI'ning
+  «javob kutayotganlarga» ishi) hech qachon yozmaydi — 🏷 da belgilangan bo'lsa ham (egasi, 2026-12-22). Status nomi CRM'da
+  qanday yozilgan bo'lsa ham (kirill/lotin, «Хайроллер») taniladi; bot faqat CRM'ning status ro'yxatini oladi — xabar
+  o'qilmaydi (`START_BAN`, `ban_chats`). FD'dagi va bugun RD'ga o'tgan yangi lidga — yo'q (yangi lidga RD'ga o'tgach CRM
+  o'zi 3 ta video va matn yuboradi). Ishi — 📱 APK ishi bilan bir xil (⏰ Rejalar'da, natija 👌). Yuborish paytida qayta
+  tekshiriladi: orada siz javob bergan lid o'tkaziladi, lekin yaqinda yozgan / o'qilmagani bor lid — o'tkazilmaydi.
+  **Javob eslab qolinmaydi:** xotirada faqat karta turguncha; ish tugagach (yoki bekor qilinsa) bazadagi ish yozuvidan ham
+  matn o'chiriladi (`"forget": true` → `Door.forget`). Ilgari saqlangan `work_text:<uid>` / `work_tpl:<uid>` — bir marta
+  o'chiriladi. Chatlar ochilmaydi, yozishmalar o'qilmaydi.
 - **🎬 Bot orqali tayyorlash** (📎 Shablonlar'da; `panel_svc.py`; egasi, 2026-12-22: «video yasaydigan bot, ElevenLabs
   boti… qaysi botga kirib qilinishini o'zim o'rgataman; u botda tugma chiqsa — menga yuboradi "qaysi biri?" deb, men
   unga o'rgataman»). ➕ Bot qo'shish (username; bot ekanligi tekshiriladi) → botga yuboriladigan matn / ovoz / video /
@@ -576,10 +581,12 @@ turishim uchun kerak sherigim ikkalamizga»). Menyudagi 📣 Push — shu. Sheri
   №N ni hamma olgan → «➕ Yangi Push»; yaqinda Push olgan → 🔁 Takror (0 — cheklovsiz); 🗓 davr; bugungi yangi → 🔄 Lidlar.
 - **🩺 CRM nazorati** (`crm_watch.py`; egasi, 2026-12-21: «CRM'da nimadir o'zgarsa, skeletni olib ko'rib menga xabar
   bersin — bot ishlamay qoladigan darajada bo'lsa»). Har 30 daqiqada (ishga tushgach 3 daqiqada) bot ishlatadigan
-  narsalarni tekshiradi: kirish, chatlar ro'yxati (o'qiladimi, vaqtlari bormi), lid statuslari, «javob kutyapti»,
-  shablon papkalari, shablon menyusi. CRM sahifasidagi dastur fayllari ro'yxati o'zgarsa (yoki kuniga bir marta)
+  narsalarni tekshiradi: kirish, chatlar ro'yxati (o'qiladimi, vaqtlari bormi), lid statuslari, «javob kutyapti», FD
+  papkasi (ochilmasa — Push FD'dagi lidlarni bilmaydi), smena holati (`/api/v1/shifts/me` — ▶️ Start va 📱 APK smena
+  buyruqlari), shablon papkalari, shablon menyusi (egasi, 2026-12-25: CRM xaritasi bo'yicha Push, shablon va smena
+  qismlari ham kuzatilsin). CRM sahifasidagi dastur fayllari ro'yxati o'zgarsa (yoki kuniga bir marta)
   CRM'ning chats*.js fayllarini o'qib, bot ishlatadigan yo'llar (`/chats/list`, `/send`, `/catalog/send`, `tpl/feed`,
-  `tpl/folders`, `templates/files`…) joyidami — tekshiradi. Lid chatlari ochilmaydi. Muammo bo'lsa — egalariga bitta
+  `tpl/folders`, `templates/files`, `/api/v1/shifts/`…) joyidami — tekshiradi. Lid chatlari ochilmaydi. Muammo bo'lsa — egalariga bitta
   xabar: nima ishlamaydi, «Claude'ga yuboring» qatori (`crm-watch … fp=…`, lid ma'lumotisiz), 👌 OK. O'sha muammo
   qayta aytilmaydi; tuzalsa — «✅ CRM yana joyida». O'tkinchi xato (tarmoq, 5xx) — ikki marta ketma-ket bo'lsagina.
   PIN kerak yoki CRM ulanmagan bo'lsa — tekshirmaydi, xabar yo'q. ⚙️ → 🔗 CRM: «🩺 HH:MM — ✅ CRM joyida» va

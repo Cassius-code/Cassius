@@ -39,7 +39,7 @@ import time
 
 from .context import ACTOR
 from .crm import LIST_MAX, CrmError, send_key
-from .push import MIN_REPEAT  # 🔁 ilgari kamida shuncha edi — bir martalik o'tish uchun
+from .push import MIN_REPEAT, SPEEDS  # 🔁 ilgari kamida shuncha edi — bir martalik o'tish uchun; ▶️ 🐢 ehtiyot
 from .timeutil import day_start
 
 log = logging.getLogger("crm_push")
@@ -861,7 +861,7 @@ class CrmPusher:
             st["total"] = len(items)
             live()
             drip_n, drip_m = self.pb.drip()
-            lo, hi = self.pb.delays()
+            lo, hi = SPEEDS[ovr["speed"]] if (ovr or {}).get("speed") in SPEEDS else self.pb.delays()
             idle = self.idle_for((ovr or {}).get("slot") or slot)
             # 🎲 variantlar: tasodifiy (har lidga) yoki navbat bilan (⚙️ → 🎲; har Push o'z lidlari bo'yicha)
             pick: dict = {}
